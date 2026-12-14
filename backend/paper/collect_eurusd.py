@@ -1,6 +1,6 @@
-"""Request only EURUSD M5 history from the local demo DWX server."""
+"""Request only M5 history for supported USD pairs from the local demo DWX server."""
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import json
 import os
 from pathlib import Path
@@ -9,12 +9,13 @@ import tempfile
 import time
 
 DWX = Path.home() / "Library/Application Support/net.metaquotes.wine.metatrader5/drive_c/Program Files/MetaTrader 5/MQL5/Files/DWX"
+USD_PAIRS = ("EURUSD.sd", "GBPUSD.sd", "AUDUSD.sd", "NZDUSD.sd")
 SYMBOLS = ("EURUSD", "EURUSD.sd", "EURUSD.x")
 
 
 def request(folder, login, start, end, symbol="EURUSD"):
-    if symbol not in SYMBOLS:
-        raise ValueError("Símbolo EURUSD desconhecido")
+    if symbol not in SYMBOLS + USD_PAIRS:
+        raise ValueError("Símbolo desconhecido")
     orders = json.loads((folder / "DWX_Orders.txt").read_bytes())
     if str(orders["account_info"]["number"]) != login:
         raise RuntimeError("Confira o número da demo no MT5.")
@@ -47,7 +48,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", required=True)
     parser.add_argument("--folder", type=Path, default=DWX)
-    parser.add_argument("--symbol", choices=SYMBOLS, default="EURUSD")
+    parser.add_argument("--symbol", choices=sorted(set(SYMBOLS + USD_PAIRS)), default="EURUSD")
+    parser.add_argument("--forward", action="store_true",
+                        help="Acrescenta dados até o último dia UTC completo para teste posterior")
     args = parser.parse_args()
     key = f"{args.symbol}_M5"
     if not (args.folder / "DWX_Orders.txt").is_file():
@@ -63,21 +66,28 @@ def main():
     # Encode server wall times directly, as expected by MQL CopyRates.
     bounds = [datetime(2025, 12, 1, tzinfo=timezone.utc)]
     bounds.extend(datetime(2026, month, 1, tzinfo=timezone.utc) for month in range(1, 13))
+    if args.forward:
+        cutoff = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        while bounds[-1] < cutoff:
+            following = (bounds[-1] + timedelta(days=32)).replace(day=1)
+            bounds.append(min(following, cutoff))
     merged = {}
     for start, end in zip(bounds, bounds[1:]):
-        path = archive / f"{start:%Y-%m}.json"
+        partial = end.day != 1
+        path = archive / (f"{start:%Y-%m}-ate-{end:%d}.json" if partial else f"{start:%Y-%m}.json")
         if path.exists():
             rows = json.loads(path.read_bytes())[key]
         else:
             rows = request(args.folder, args.demo, start, end, args.symbol)
-            if len(rows) < 4500:
+            if not partial and len(rows) < 4500:
                 raise RuntimeError(f"{start:%Y-%m}: histórico incompleto. Confira o limite de barras do MT5.")
             with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
                 tmp.write(json.dumps({key: rows}).encode())
             os.replace(tmp.name, path)
         merged.update(rows)
         print(start.strftime("%Y-%m"), len(rows), flush=True)
-    output = archive / f"{key}_anual.txt"
+    suffix = "continuo" if args.forward else "anual"
+    output = archive / f"{key}_{suffix}.txt"
     with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
         tmp.write(json.dumps({key: merged}).encode())
     os.replace(tmp.name, output)
