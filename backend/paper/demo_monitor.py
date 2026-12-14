@@ -130,12 +130,13 @@ def update(root, symbol, login, folder, swaps, last):
     if not 0 < price < 100:
         raise ValueError("Abertura inválida")
     costs = Costs(long_points=swaps[0], short_points=swaps[1])
-    summary, ledger = compare(frame, symbol, costs, begin, next_open=(current, price))
+    chart = {}
+    summary, ledger = compare(frame, symbol, costs, begin, next_open=(current, price), chart=chart)
     if not begin_file.exists():
         save(begin_file, str(begin).encode())
     save(path, json.dumps({key: merged}).encode())
     return dict(status="Atualizado", checked=time.time(), vela=latest, inicio=str(begin)[:16],
-                price=price, accounts=accounts(summary, ledger, True))
+                price=price, chart=chart, accounts=accounts(summary, ledger, True))
 
 
 def serve(state, port):
@@ -150,6 +151,8 @@ def serve(state, port):
                 return
             if self.path == "/":
                 payload, mime = PAGE.read_bytes(), "text/html; charset=utf-8"
+            elif self.path == "/decision_chart.js":
+                payload, mime = PAGE.with_name("decision_chart.js").read_bytes(), "text/javascript; charset=utf-8"
             elif self.path == "/dados":
                 payload, mime = json.dumps(state.copy(), allow_nan=False).encode(), "application/json"
             elif self.path == "/diario.csv":

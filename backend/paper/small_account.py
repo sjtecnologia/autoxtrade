@@ -78,7 +78,7 @@ def aligned_trend(data, times, minutes):
                              tolerance=pd.Timedelta(minutes=minutes - 1)).fillna(0)
 
 
-def signals(frames, minutes):
+def signals(frames, minutes, *, chart=None, start=None):
     data = frames[minutes]
     trend = pd.Series(0, index=data.index)
     if minutes == 15:
@@ -106,6 +106,9 @@ def signals(frames, minutes):
         if minutes == 15 and sign != trend.iloc[i]:
             continue
         entries[stamp] = entry
+    if chart is not None:
+        from paper.decision_chart import decision_bars
+        chart[str(minutes)] = decision_bars(data, entries, start, trend if minutes == 15 else None)
     return entries, exits
 
 
@@ -201,8 +204,11 @@ def account(paths, initial, step, costs):
                 sem_maior_ganho=balance-best, queda_realizada_pct=drawdown), ledger
 
 
-def compare(frame, symbol, costs, start, *, next_open=None):
+def compare(frame, symbol, costs, start, *, next_open=None, chart=None):
     frames = {m: indicators(frame, m) for m in (15, 30, 60)}
+    if chart is not None:
+        from paper.decision_chart import execution_bars
+        chart["5"] = execution_bars(frame)
     if next_open is not None:
         stamp, price = next_open
         if stamp <= frame.index[-1]:
@@ -211,7 +217,7 @@ def compare(frame, symbol, costs, start, *, next_open=None):
         frame.loc[stamp] = dict(open=price, high=price, low=price, close=price, volume=0)
     summary, trades = [], []
     for minutes in (60, 30, 15):
-        entries, exits = signals(frames, minutes)
+        entries, exits = signals(frames, minutes, chart=chart, start=start)
         eligible = {stamp: signal for stamp, signal in entries.items() if stamp >= start}
         for profile, interval in PROFILES.items():
             if interval != minutes:
