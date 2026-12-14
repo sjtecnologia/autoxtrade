@@ -1,4 +1,4 @@
-"""Localhost-only paper monitor. The only DWX request used here is GET_HISTORIC_DATA."""
+"""Localhost-only paper monitor. Only requests quotes and M5 history."""
 import argparse
 import csv
 from datetime import datetime, timedelta, timezone
@@ -17,6 +17,7 @@ import pandas as pd
 
 from paper.collect_eurusd import DWX, USD_PAIRS, request
 from paper.eurusd_lab import load_m5
+from paper.live_quotes import quotes, subscribe
 from paper.small_account import Costs, compare
 
 PAGE = Path(__file__).with_name("demo_monitor.html")
@@ -39,6 +40,9 @@ def accounts(summary, ledger, live):
             for trade in ledger[match].itertuples():
                 trades.append(dict(start=str(trade.entrada)[:16], end=str(trade.saida)[:16],
                                    side=trade.lado, units=trade.unidades, price=trade.preco,
+                                   stop=getattr(trade, "initial_stop", None),
+                                   current_stop=getattr(trade, "final_stop", None),
+                                   target=getattr(trade, "target", None),
                                    reason=trade.motivo, pnl=trade.pnl_brl))
         position = None
         if live and trades and trades[-1]["reason"] == "fim":
@@ -139,7 +143,7 @@ def update(root, symbol, login, folder, swaps, last):
                 price=price, chart=chart, accounts=accounts(summary, ledger, True))
 
 
-def serve(state, port):
+def serve(state, port, folder=DWX, login=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -153,6 +157,9 @@ def serve(state, port):
                 payload, mime = PAGE.read_bytes(), "text/html; charset=utf-8"
             elif self.path == "/decision_chart.js":
                 payload, mime = PAGE.with_name("decision_chart.js").read_bytes(), "text/javascript; charset=utf-8"
+            elif self.path == "/quotes":
+                payload = json.dumps(quotes(folder, login, state.keys()), allow_nan=False).encode()
+                mime = "application/json"
             elif self.path == "/dados":
                 payload, mime = json.dumps(state.copy(), allow_nan=False).encode(), "application/json"
             elif self.path == "/diario.csv":
@@ -199,12 +206,23 @@ def main():
     if source.exists():
         with tempfile.NamedTemporaryFile(dir=root, prefix="anterior-", delete=False) as backup:
             backup.write(source.read_bytes())
-    server = serve(state, args.port)
+    server = serve(state, args.port, args.folder, args.demo)
     url = f"http://127.0.0.1:{server.server_port}"
     print(url, flush=True)
     webbrowser.open(url)
+    subscribed = False
     try:
         while True:
+            if not subscribed:
+                try:
+                    subscribed = subscribe(args.folder, args.demo, args.symbols)
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    print("Cotações indisponíveis", error, flush=True)
+                if subscribed:
+                    for _ in range(20):
+                        if not (args.folder / "DWX_Commands_0.txt").exists():
+                            break
+                        time.sleep(0.1)
             for symbol in state:
                 try:
                     item = update(root, symbol, args.demo, args.folder, swaps.get(symbol, (0, 0)), state[symbol])

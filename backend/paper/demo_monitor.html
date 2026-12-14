@@ -13,6 +13,42 @@
 #readout{font-weight:600;color:#164963}
 #market small{display:block;margin-top:8px}
 @media(max-width:600px){#market canvas{height:360px}#market button{padding:6px 8px}}
+main,header div{width:min(1540px,96%)}
+#pairs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+#pairs button{min-width:0;text-align:left;padding:12px;border-radius:12px}
+#pairs button[aria-pressed=true]{border-color:#008979;box-shadow:inset 0 0 0 1px #008979}
+#pairs canvas{height:48px;margin:6px 0}
+#pairs small{display:block;font-size:12px}
+#pairs b{font-size:15px}
+#pairs span{float:right;font-size:12px}
+#market canvas{height:clamp(470px,56vh,760px)}
+#market{overflow:auto}
+#layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;margin-top:12px}
+#analysis{padding:16px;border-radius:12px;background:#f2f6fa}
+#analysis h3{margin:0 0 12px;font-size:15px}
+#score{font-size:16px;font-weight:700}
+#checks{margin:12px 0}
+#checks span{width:100%;padding:8px;background:#e2eaf1}
+#checks .ok{background:#d6f5ea}
+#clock,#bidask{font-size:14px;font-weight:600}
+#prices{border-bottom:1px solid #dce5ea;padding:12px 0}
+#levels{line-height:1.7;font-size:13px}
+#market.full,#market:fullscreen{position:fixed;inset:0;z-index:10;border:0;border-radius:0;width:100%;height:100dvh;margin:0}
+#market.full canvas,#market:fullscreen canvas{height:max(450px,calc(100dvh - 230px))}
+body:has(.full){overflow:hidden}
+button:disabled{opacity:.45;cursor:default}
+#refusals{margin:14px 0}
+body.dark{color-scheme:dark;background:#091521;color:#e2edf7}
+.dark section,.dark .cards>div,.dark select,.dark button,.dark thead{color:#e4edf8;background:#102234;border-color:#2e465d}
+.dark #market button[aria-pressed=true],.dark tr.active{background:#205064}
+.dark p,.dark small,.dark label,.dark th{color:#b0c4d5}
+.dark #analysis,.dark #state,.dark #checks span{background:#1c3349}
+.dark #checks span{background:#263e55}
+.dark #checks .ok{color:#8ce4cb;background:#12493f}
+.dark #readout,.dark .up{color:#77e2ca}
+.dark .down,.dark #warn{color:#ff9aab}
+.dark td,.dark th,.dark #prices{border-color:#30485d}
+@media(max-width:990px){#layout{grid-template-columns:minmax(0,1fr)}#pairs{grid-template-columns:repeat(2,minmax(0,1fr))}#pairs span{float:none;display:block}#market canvas{height:440px}#market.full canvas,#market:fullscreen canvas{height:65dvh;min-height:380px}}
 </style>
 <header><div><b>Autoxtrade <span> / LAB</span></b><span>SIMULAÇÃO • SEM ORDENS</span></div></header>
 <main><h1 id="title"></h1><p>Uma banca independente por par e estratégia. O tamanho da próxima entrada acompanha o saldo realizado.</p>
@@ -22,15 +58,15 @@
 <label>Mínimo e incremento<select id="step"><option value="10">10 unidades · hipótese</option><option value="100">100 unidades · hipótese</option><option value="1000">1.000 unidades</option></select></label>
 <label>Estratégia<select id="profile"><option>H1</option><option>M30</option><option>MTF</option><option>MTF_horas</option></select></label>
 <a id="csv" download="Diario_Autoxtrade.csv" href="/diario.csv">↓ Diário CSV</a></div>
-<div id="state"></div><p id="warn"></p><section id="market" hidden>
+<div id="pairs"></div><div id="state"></div><p id="warn"></p><section id="market" hidden>
 <div class="row"><h2 id="marketTitle"></h2><div class="tools">
-<button id="period"></button><button id="m5">M5 · execuções</button>
+<button id="theme">Modo escuro</button><button id="expand">Tela cheia</button><button id="minus" aria-label="Diminuir zoom">−</button><button id="plus" aria-label="Aumentar zoom">+</button><button id="period"></button><button id="m5">M5 · execuções</button>
 <button id="older" aria-label="Velas anteriores">←</button><button id="newer" aria-label="Velas seguintes">→</button>
 <button id="latest">Última</button><button id="entry">Última entrada</button></div></div>
-<div id="keys"></div><div id="ohlc"></div>
+<div class="row" id="prices"><div id="bidask"></div><div id="clock"></div></div><div id="layout"><div><div id="keys"></div><div id="ohlc"></div>
 <canvas id="candles" tabindex="0" aria-label="Velas fechadas. Use as setas para consultar cada vela."></canvas>
-<div id="readout"></div><div id="checks"></div>
-<small id="explain"></small></section><div id="report"></div>
+</div><aside id="analysis"><h3>Decisão do robô</h3><div id="score"></div><div id="readout"></div><div id="checks"></div>
+<div id="levels"></div><small id="explain"></small></aside></div></section><section id="refusals" hidden></section><div id="report"></div>
 <footer><b>Como interpretar</b><p>Horários do servidor MT5. H1 usa proteção do stop. M30 inclui saída por reversão. MTF combina M15, M30 e H1. MTF_horas também filtra o horário de entrada. Cada cenário admite uma posição por vez. Recusas indicam que o mínimo não coube no risco ou na margem.</p>
 <p>Risco planejado de 1% por entrada, sujeito a perdas maiores. Dólar a R$ 5, alavancagem de 1 para 500, comissão zero, spread estimado de 1,3 a 3 pips e deslizamento de 0,1 pip por lado. O mínimo observado no EURUSD.sd da Equiti é de 1.000 unidades. Os cenários menores usam os mesmos preços e custos estimados. Resultados passados não garantem ganhos.</p></footer></main>
 <script src="/decision_chart.js"></script>
@@ -45,18 +81,25 @@ function plot(){
  const w=c.clientWidth,h=193,g=c.getContext('2d');c.width=w*2;c.height=h*2;g.scale(2,2);
  const amounts=points.map(p=>p[1]),lo=Math.min(...amounts),hi=Math.max(...amounts),span=hi-lo||1;
  const x=i=>66+i*(w-76)/Math.max(1,points.length-1),y=n=>168-(n-lo)*150/span;
- g.font='12px system-ui';g.fillStyle='#50697a';
- for(let i=0;i<=3;i++){let n=lo+i*span/3;g.fillText(n.toFixed(2).replace('.',','),0,y(n)+4);g.fillStyle='#e6eef3';g.fillRect(66,y(n),w-66,1);g.fillStyle='#50697a'}
+ g.font='12px system-ui';g.fillStyle=document.body.classList.contains('dark')?'#b0c4d5':'#50697a';
+ for(let i=0;i<=3;i++){let n=lo+i*span/3;g.fillText(n.toFixed(2).replace('.',','),0,y(n)+4);g.fillStyle=document.body.classList.contains('dark')?'#30485d':'#e6eef3';g.fillRect(66,y(n),w-66,1);g.fillStyle=document.body.classList.contains('dark')?'#b0c4d5':'#50697a'}
  g.strokeStyle='#078379';g.lineWidth=2;g.beginPath();points.forEach((p,i)=>g.lineTo(x(i),y(p[1])));g.stroke();
  const hover=i=>el('tip').textContent=points[i][0]+'  ·  '+money(points[i][1]);hover(points.length-1);
  c.onpointermove=e=>hover(Math.max(0,Math.min(points.length-1,Math.round((e.offsetX-66)/(w-76)*(points.length-1)))));
 }
 function render(){
  const item=data[el('pair').value],out=el('report');if(!item)return;
+ tiles();el('refusals').hidden=true;
  el('state').textContent=[item.status,item.vela&&'Última M5 '+item.vela,item.inicio&&'Início '+item.inicio,item.checked&&'Consulta '+new Date(item.checked*1000).toLocaleTimeString('pt-BR'),snapshot?'Swap de compra −8,207 e venda +4,327 pontos':item.swap?'Swap em pontos '+item.swap.join(' / '):'Swap não informado, assumido zero'].filter(Boolean).join('  •  ');
  if(!item.accounts){el('market').hidden=true;out.innerHTML='';return}
  const rows=item.accounts.filter(r=>r.inicial==el('capital').value&&r.passo==el('step').value),a=rows.find(r=>r.perfil==el('profile').value),t=a.trades,b=a.inicial,net=a.realizado-b;
- marketChart(item,a);
+ marketChart(item,a);updatePrices();
+ const log=a.refusals||[];
+ el('refusals').hidden=false;
+ const expanded=el('refusals').querySelector('details')?.open,scroll=el('refusals').querySelector('.scroll')?.scrollTop||0;
+ el('refusals').innerHTML='<details'+(expanded?' open':'')+'><summary>Recusas por risco ou margem · '+log.length+'</summary>'+
+ table(['Hora MT5','Sinal','Motivo','Risco mínimo','Limite','Margem mínima','Saldo'],log.slice().reverse().map(r=>[date(r.time),r.side==='buy'?'Compra':'Venda',r.reason,money(r.risk),money(r.limit),money(r.margin),money(r.balance)]))+'</details>';
+ el('refusals').querySelector('.scroll').scrollTop=scroll;
  let balance=b,peak=b,dd=0,gain=0,loss=0,days={},hours={};points=[['Inicial',b]];
  for(const r of rows)for(const p of r.trades){const d=p.end.slice(0,10);days[d]??={};days[d][r.perfil]=(days[d][r.perfil]||0)+p.pnl}
  for(const p of t){balance+=p.pnl;peak=Math.max(peak,balance);dd=Math.max(dd,100*(peak-balance)/peak);points.push([date(p.end),balance]);gain+=Math.max(0,p.pnl);loss+=Math.min(0,p.pnl);const k=p.start.slice(11,13);hours[k]??=[0,0];hours[k][0]++;hours[k][1]+=p.pnl}
@@ -69,11 +112,71 @@ function render(){
  out.querySelectorAll('button').forEach(btn=>{if(btn.dataset.p==a.perfil)btn.closest('tr').className='active';btn.onclick=()=>{el('profile').value=btn.dataset.p;render()}});plot()
 }
 let previous='';
+let ticks={}, lastTick=0, activeData=true;
+function fmt(v){return v==null?'—':v.toFixed(5).replace('.',',')}
+function tiles(){
+ const root=el('pairs');root.replaceChildren();
+ for(const [sym,item] of Object.entries(data)){
+  const btn=document.createElement('button'),name=document.createElement('b'),line=document.createElement('span');
+  name.textContent=sym;line.textContent=item.vela?.slice(-5)||'Aguardando';
+  const plot=document.createElement('canvas'),price=document.createElement('small'),stats=document.createElement('small');
+  price.id='q-'+sym;
+  const row=item.accounts?.find(r=>r.inicial==el('capital').value&&r.passo==el('step').value&&r.perfil===el('profile').value);
+  stats.textContent=row?row.perfil+' · '+money(row.realizado-row.inicial)+' · '+(row.aberta?'Em posição':row.trades.length+' fechadas'):item.status;
+  if(item.status.startsWith('Pausa')||item.restart)stats.textContent=item.status;
+  btn.append(name,line,plot,price,stats);root.append(btn);
+  btn.setAttribute('aria-pressed',String(sym===el('pair').value));
+  btn.onclick=()=>{el('pair').value=sym;render()};
+  const bars=item.chart?.['5']?.slice(-36);if(!bars?.length)continue;
+  plot.width=480;plot.height=96;plot.title='Últimas 36 velas M5 fechadas';
+  const g=plot.getContext('2d'),lo=Math.min(...bars.map(r=>r.low)),hi=Math.max(...bars.map(r=>r.high)),y=v=>4+88*(hi-v)/(hi-lo||1);
+  bars.forEach((r,i)=>{const x=6+i*13;g.fillStyle=r.close>=r.open?'#0caa8b':'#dd5567';g.fillRect(x,y(r.high),2,Math.max(1,y(r.low)-y(r.high)));g.fillRect(x-3,Math.min(y(r.open),y(r.close)),8,Math.max(2,Math.abs(y(r.open)-y(r.close))))})
+ }
+ updatePrices()
+}
+function updatePrices(){
+ const now=Date.now(),sym=el('pair').value,item=data[sym];
+ if(!item)return;
+ for(const [s,d] of Object.entries(data)){
+  const q=ticks[s],live=q&&q.age+(now-lastTick)/1000<=10;
+  const label=live?'Bid '+fmt(q.bid)+' · Ask '+fmt(q.ask):'Abertura M5 '+fmt(d.price);
+  if(el('q-'+s))el('q-'+s).textContent=label;
+  if(s===sym)el('bidask').textContent=live?label+' · DWX':label+' · sem cotação recente';
+ }
+ const mins=el('m5').getAttribute('aria-pressed')==='true'?5:({H1:60,M30:30}[el('profile').value]||15);
+ const mm=Number(item.vela?.slice(-2)),elapsed=((now/1000)%300),remain=Math.ceil((mins-mm%mins)*60-elapsed);
+ const fresh=activeData&&item.vela&&Math.abs(Date.parse(item.vela.replaceAll(".","-").replace(" ","T")+":00Z")-now)<14*3600000&&!item.restart&&!item.status.startsWith('Pausa')&&now/1000-item.checked<180&&Math.floor(now/300000)%12===mm/5;
+ el('clock').textContent=fresh?'Fechamento estimado · '+Math.floor(remain/60)+'min '+String(remain%60).padStart(2,'0')+'s':'Aguardando sincronização M5'
+}
+async function readTicks(){
+ try{const res=await fetch('/quotes',{signal:AbortSignal.timeout(1800)});ticks=await res.json();lastTick=Date.now()}
+ catch{ticks={}}
+ updatePrices()
+}
+function theme(){
+ el('theme').textContent=document.body.classList.contains('dark')?'Modo claro':'Modo escuro';
+ render();plot()
+}
+try{document.body.classList.toggle('dark',localStorage.getItem('autox.theme')==='dark')}catch{}
+el('theme').onclick=()=>{const night=document.body.classList.toggle('dark');try{localStorage.setItem('autox.theme',night?'dark':'light')}catch{}theme()};
+theme();
+const panel=el('market');
+function syncFull(){el('expand').textContent=document.fullscreenElement||panel.classList.contains('full')?'Sair da tela cheia':'Tela cheia';window.dispatchEvent(new Event('resize'))}
+el('expand').onclick=async()=>{
+ if(document.fullscreenElement)await document.exitFullscreen();
+ else if(panel.classList.contains('full'))panel.classList.remove('full');
+ else try{await panel.requestFullscreen()}catch{panel.classList.add('full')}
+ syncFull()
+};
+document.addEventListener('fullscreenchange',syncFull);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&panel.classList.contains('full')){panel.classList.remove('full');syncFull()}});
+if(!snapshot){setInterval(updatePrices,1000);setInterval(readTicks,2000);readTicks()}
+
 async function refresh(){
  try{let raw=snapshot?JSON.stringify(snapshot):await (await fetch('/dados',{signal:AbortSignal.timeout(6000)})).text();
- if(raw!==previous){data=JSON.parse(raw);if(!el('pair').length)Object.keys(data).forEach(k=>el('pair').add(new Option(k,k)));render();previous=raw}
+ activeData=true; if(raw!==previous){data=JSON.parse(raw);if(!el('pair').length)Object.keys(data).forEach(k=>el('pair').add(new Option(k,k)));render();previous=raw}
  el('warn').textContent=Object.entries(data).filter(([k,o])=>o.status.startsWith('Pausa')||Date.now()/1000-o.checked>240).map(([k])=>k+' em pausa ou sem consulta recente').join(' · ')
- }catch(e){el('warn').textContent='Sem atualização. Verifique o terminal. Dados anteriores podem estar desatualizados.'}
+ }catch(e){activeData=false;el('warn').textContent='Sem atualização. Verifique o terminal. Dados anteriores podem estar desatualizados.'}
 }
 document.querySelectorAll('select').forEach(s=>s.onchange=render);window.onresize=plot;refresh();if(!snapshot)setInterval(refresh,10000);
 </script></html>

@@ -1,14 +1,18 @@
 // The same strategy bars used by compare(), timed by their close on the MT5 server.
 const marketChart = (() => {
   const $ = id => document.getElementById(id);
-  const green='#007b67', red='#bc4253', blue='#185bd3', gold='#ae6000', purple='#7640bb', gray='#637b92';
+  let green='#007b67', red='#bc4253', blue='#185bd3', gold='#ae6000', purple='#7640bb', gray='#637b92';
   const side = v => v==='buy'?'Compra':'Venda';
   const why = v => ({SL_HIT:'stop', TP_HIT:'alvo', reversao:'reversão'})[v] || v;
   const num = (x,n=5) => x.toFixed(n).replace('.',',');
   const time = t => t.slice(8,10)+'/'+t.slice(5,7)+' '+t.slice(11);
+  let zoom=1,drag=null;
   let key, raw=false, focus=null, until=null, draw;
   window.addEventListener('resize',()=>draw?.());
   return function(item,a) {
+    const night=document.body.classList.contains('dark');
+    [green,red,blue,gold,purple,gray]=night?['#48dab4','#ff8696','#7daaff','#ffbd70','#be9aff','#aec3da']:['#007b67','#bc4253','#185bd3','#ae6000','#7640bb','#637b92'];
+    const ink=night?'#dfefff':'#192c46';
     const panel=$('market'), c=$('candles'), profile=a.perfil;
     const period=profile==='H1'?60:profile==='M30'?30:15;
     const context=a.simbolo+profile;
@@ -25,8 +29,8 @@ const marketChart = (() => {
     $('marketTitle').textContent=a.simbolo+' · '+profile;
     const legend=(color,name)=>'<b style="color:'+color+'">'+name+'</b>';
     $('keys').innerHTML=(raw?'':legend(blue,'━ MM3')+legend(gold,'━ MM8')+legend(purple,'━ MM20')+
-      legend(gray,'┄ Bollinger')+legend('#35537b','◆ Sinal'))+
-      legend(green,'▲ Compra')+legend(red,'▼ Venda')+legend('#192c46','× Saída');
+      legend(gray,'┄ Bollinger')+legend(ink,'◆ Sinal'))+
+      legend(green,'▲ Compra')+legend(red,'▼ Venda')+legend(ink,'× Saída');
     const trades=a.aberta?[...a.trades,a.aberta]:a.trades;
     const decisions=item.chart[period];
     const origin=decisions.find(r=>r.end===trades.at(-1)?.start);
@@ -45,7 +49,7 @@ const marketChart = (() => {
       const detail=cause?.signal?' · ADX '+num(cause.ADX_14,1)+' · stop inicial '+num(cause.stop)+' · alvo '+num(cause.target):'';
       events.push({t:p.start,mark:p.side==='buy'?'▲':'▼',color:p.side==='buy'?green:red,
         label:side(p.side)+' a '+num(p.price)+' · '+p.units+' un.'+detail});
-      if(p!==a.aberta)events.push({t:p.end,mark:'×',color:'#192c46',label:'Saída por '+why(p.reason)});
+      if(p!==a.aberta)events.push({t:p.end,mark:'×',color:ink,label:'Saída por '+why(p.reason)});
     }
     const last=bars.at(-1);
     const recent=events.filter(e=>e.t>=last.end).map(e=>time(e.t)+' '+e.label);
@@ -56,7 +60,7 @@ const marketChart = (() => {
     draw=()=>{
       if(panel.hidden || !c.clientWidth)return;
       const w=c.clientWidth,h=c.clientHeight,scale=Math.min(3,window.devicePixelRatio||1);
-      const count=Math.min(bars.length,Math.max(18,Math.min(100,Math.floor((w-70)/10))));
+      const count=Math.min(bars.length,Math.max(9,Math.min(180,Math.floor((w-70)/(10*zoom)))));
       const end=until?Math.max(count,bars.findIndex(b=>b.t===until)+1):bars.length;
       const shown=bars.slice(end-count,end);
       let pick=shown.findIndex(b=>b.t===focus);
@@ -72,7 +76,19 @@ const marketChart = (() => {
         if(i<end-count||i>=end)page(i<end-count?-1:1);
         focus=bars[i].t;draw()
       }
-      c.onpointermove=c.onpointerdown=e=>{const i=Math.floor(e.offsetX/dx);if(i>=0&&i<count&&i!==pick)select(end-count+i)};
+      function magnify(factor){
+        zoom=Math.max(0.25,Math.min(5,zoom*factor));draw()
+      }
+      $('plus').onclick=()=>magnify(1.3);$('minus').onclick=()=>magnify(1/1.3);
+      c.onwheel=e=>{if(e.ctrlKey||e.metaKey)return;e.preventDefault();magnify(e.deltaY<0?1.15:1/1.15)};
+      const point=e=>{const i=Math.floor(e.offsetX/dx);if(i>=0&&i<count&&i!==pick)select(end-count+i)};
+      c.onpointerdown=e=>{drag={x:e.clientX,end};c.setPointerCapture(e.pointerId);point(e)};
+      c.onpointermove=e=>{
+        if(!drag){if(e.pointerType==='mouse')point(e);return}
+        const delta=Math.round((e.clientX-drag.x)/dx);
+        if(delta||drag.end!==end)page(drag.end-end-delta)
+      };
+      c.onlostpointercapture=c.onpointerup=c.onpointercancel=()=>{drag=null};
       c.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();select(end-count+pick+(e.key==='ArrowLeft'?-1:1))}};
       c.width=Math.round(w*scale);c.height=Math.round(h*scale);
       const g=c.getContext('2d');g.scale(scale,scale);g.font='11px system-ui';
@@ -87,12 +103,21 @@ const marketChart = (() => {
         shown.forEach((r,i)=>g.lineTo(x(i),y(r[field])));g.stroke();g.lineWidth=1;g.setLineDash([])
       }
       const top=24,bottom=raw?h-42:h-200;
-      const high=Math.max(...shown.flatMap(r=>raw?[r.high]:[r.high,r.bb_upper,r.ma3,r.ma8,r.ma20]));
-      const low=Math.min(...shown.flatMap(r=>raw?[r.low]:[r.low,r.bb_lower,r.ma3,r.ma8,r.ma20]));
+      const selected=trades.find(p=>p.start<b.end&&(p===a.aberta||p.end>=b.t)) ||
+        trades.find(p=>p.start===b.end) || (b===last?a.aberta:null);
+      const levels=[];
+      if(selected?.target){
+        const live=selected===a.aberta&&b===last;
+        levels.push(['Entrada',selected.price,blue],[live?'Stop atual':'Stop inicial',live?selected.current_stop:selected.stop,red],['Alvo',selected.target,green])
+      }
+      $('levels').textContent=levels.map(([name,v])=>name+' '+num(v)).join(' · ');
+      const limits=levels.map(l=>l[1]);
+      const high=Math.max(...limits,...shown.flatMap(r=>raw?[r.high]:[r.high,r.bb_upper,r.ma3,r.ma8,r.ma20]));
+      const low=Math.min(...limits,...shown.flatMap(r=>raw?[r.low]:[r.low,r.bb_lower,r.ma3,r.ma8,r.ma20]));
       const y=v=>bottom-(v-low)*(bottom-top)/(high-low||1);
-      g.fillStyle='#eaf1fa';g.fillRect(pick*dx,0,dx,h-20);
+      g.fillStyle=night?'#203c56':'#eaf1fa';g.fillRect(pick*dx,0,dx,h-20);
       for(let j=0;j<=4;j++){
-        const p=low+(high-low)*j/4;line(0,y(p),width,y(p),'#dfe8ef');label(num(p),width+6,y(p)+4,gray)
+        const p=low+(high-low)*j/4;line(0,y(p),width,y(p),night?'#30475e':'#dfe8ef');label(num(p),width+6,y(p)+4,gray)
       }
       if(!raw){
         for(const f of ['bb_upper','bb_lower'])curve(f,y,gray,[4,3]);
@@ -103,10 +128,16 @@ const marketChart = (() => {
         const col=r.close>=r.open?green:red,X=x(i);
         line(X,y(r.high),X,y(r.low),col);
         g.fillStyle=col;g.fillRect(X-dx*.3,y(Math.max(r.open,r.close)),dx*.6,Math.max(1,Math.abs(y(r.open)-y(r.close))));
-        if(!raw&&eligible(r))label('◆',X,y(r.high)-7,'#35537b','center');
+        if(!raw&&eligible(r))label('◆',X,y(r.high)-7,ink,'center');
         const marks=within(r);
         marks.slice(0,2).forEach((e,j)=>label(e.mark,X,y(r.low)+12+j*11,e.color,'center'))
       });
+      for(const [name,value,col] of levels){
+        const Y=y(value);
+        line(0,Y,width,Y,col,[6,4]);
+        g.fillStyle=night?'#102234':'#fff';g.fillRect(0,Y-11,114,14);
+        label(name+' '+num(value),2,Y,col)
+      }
       line(x(pick),0,x(pick),h-21,'#56748c',[2,4]);
       if(!raw){
         const max=Math.max(35,...shown.flatMap(r=>[r.ADX_14,r.DMP_14,r.DMN_14]));
@@ -150,6 +181,10 @@ const marketChart = (() => {
         }
         notes.push('Fechamento · '+(b.ready?'':'Antes do monitor · ')+message)
       }
+      const match=(a.refusals||[]).find(r=>r.time===b.end&&!raw || raw&&r.time>=b.t&&r.time<b.end);
+      if(match)notes.push('Recusa · '+match.reason);
+      $('score').textContent=raw?'Execuções M5':checks.querySelectorAll('.ok').length+' de '+checks.children.length+' critérios atendidos';
+      $('score').title='Contagem de condições técnicas, sem estimativa de probabilidade';
       $('readout').textContent=notes.join('  |  ')||'Sem execução simulada nesta vela'
     };
     draw()

@@ -162,6 +162,7 @@ def simulate_path(bars, start, signal, exits, profile, costs):
             stop = protected_stop(stop, entry, sign, risk, price, profile)
     swap = rollover(first.Index, bar.Index, sign, costs)
     return dict(entrada=first.Index, saida=bar.Index, lado=side, preco=entry,
+                initial_stop=float(signal.stop_loss), final_stop=stop, target=target,
                 risco_unitario=risk + slip, swap_unitario=swap, motivo=reason,
                 resultado_unitario=sign * (price - entry) - slip + swap)
 
@@ -179,7 +180,7 @@ def candidates(frame, signals_for_period, profile, costs):
             yield trade
 
 
-def account(paths, initial, step, costs):
+def account(paths, initial, step, costs, *, audit=None):
     """Use only closed P&L for new sizing. One position per independent account."""
     balance = peak = float(initial)
     drawdown = 0.0
@@ -191,6 +192,18 @@ def account(paths, initial, step, costs):
             continue
         units = size(balance, trade["preco"], trade["risco_unitario"], step, costs)
         if units == 0:
+            if audit is not None:
+                risk = step * trade["risco_unitario"] * costs.fx
+                margin = step * trade["preco"] * costs.fx / costs.leverage
+                limit = balance * costs.risk
+                reasons = []
+                if risk > limit:
+                    reasons.append("Risco acima do limite")
+                if margin > balance:
+                    reasons.append("Margem insuficiente")
+                audit.append(dict(time=str(trade["entrada"])[:16], side=trade["lado"],
+                                  risk=risk, margin=margin, limit=limit, balance=balance,
+                                  reason=" e ".join(reasons) or "Volume abaixo do mínimo"))
             rejected += 1
             continue
         busy_until = trade["saida"]
@@ -227,7 +240,10 @@ def compare(frame, symbol, costs, start, *, next_open=None, chart=None):
                 for step in (1000, 100, 10):
                     key = dict(simbolo=symbol, perfil=profile, inicial=initial, passo=step,
                                adicional_pips=costs.extra_pips)
-                    result, ledger = account(paths, initial, step, costs)
+                    audit = [] if chart is not None else None
+                    result, ledger = account(paths, initial, step, costs, audit=audit)
+                    if audit is not None:
+                        result["refusals"] = audit
                     summary.append({**key, **result})
                     trades.extend({**key, **trade} for trade in ledger)
     return pd.DataFrame(summary), pd.DataFrame(trades)
