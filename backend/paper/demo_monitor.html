@@ -1,0 +1,59 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoxtrade · Simulador</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#102c42;font:15px system-ui;font-variant-numeric:tabular-nums}main,header div{width:min(1140px,94%);margin:auto}header{background:#102c42;color:white;padding:20px 0}header div,.controls,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header b{font-size:21px;letter-spacing:-.6px}header span{color:#76edca;letter-spacing:2px;font-size:12px}h1{font-size:28px;letter-spacing:-1px;margin:24px 0 6px}h2{font-size:17px;margin:0 0 14px}p,label,small{color:#50697a;line-height:1.6}p{margin:6px 0 15px}.controls{justify-content:start}select,button,a{background:white;border:1px solid #c4d5df;border-radius:8px;padding:10px;font:inherit;color:inherit;cursor:pointer;text-decoration:none}select{display:block;width:100%;color:#102c42}a{margin-left:auto;background:#00695f;color:white;align-self:end}section,.cards>div{padding:18px;background:white;border-radius:14px;border:1px solid #dce5ea;min-width:0;overflow:auto}.grid,.cards{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;margin:14px 0}.cards{grid-template-columns:repeat(4,1fr)}strong{display:block;font-size:24px;margin:5px 0}.up{color:#047561}.down{color:#b53936}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:right;padding:10px 6px;border-bottom:1px solid #e4ecf1;white-space:nowrap}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#587082}tr.active{background:#dcf6ed}button{padding:5px}canvas{width:100%;height:193px;display:block}.scroll{max-height:320px;overflow:auto}thead{position:sticky;top:0;background:white}#state{padding:11px;background:#e0ebf2;border-radius:7px;margin-top:14px}footer{padding:20px 0 44px}#warn{color:#983d21}
+@media(max-width:840px){.grid{grid-template-columns:100%}.cards{grid-template-columns:repeat(2,1fr)}strong{font-size:19px}section,.cards>div{padding:12px}a{margin:0}h1{font-size:24px}}
+</style>
+<header><div><b>Autoxtrade <span> / LAB</span></b><span>SIMULAÇÃO • SEM ORDENS</span></div></header>
+<main><h1 id="title"></h1><p>Uma banca independente por par e estratégia. O tamanho da próxima entrada acompanha o saldo realizado.</p>
+<div class="controls">
+<label>Par<select id="pair"></select></label>
+<label>Banca inicial<select id="capital"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select></label>
+<label>Mínimo e incremento<select id="step"><option value="10">10 unidades · hipótese</option><option value="100">100 unidades · hipótese</option><option value="1000">1.000 unidades</option></select></label>
+<label>Estratégia<select id="profile"><option>H1</option><option>M30</option><option>MTF</option><option>MTF_horas</option></select></label>
+<a id="csv" download="Diario_Autoxtrade.csv" href="/diario.csv">↓ Diário CSV</a></div>
+<div id="state"></div><p id="warn"></p><div id="report"></div>
+<footer><b>Como interpretar</b><p>Horários do servidor MT5. H1 usa proteção do stop. M30 inclui saída por reversão. MTF combina M15, M30 e H1. MTF_horas também filtra o horário de entrada. Cada cenário admite uma posição por vez. Recusas indicam que o mínimo não coube no risco ou na margem.</p>
+<p>Risco planejado de 1% por entrada, sujeito a perdas maiores. Dólar a R$ 5, alavancagem de 1 para 500, comissão zero, spread estimado de 1,3 a 3 pips e deslizamento de 0,1 pip por lado. O mínimo observado no EURUSD.sd da Equiti é de 1.000 unidades. Os cenários menores usam os mesmos preços e custos estimados. Resultados passados não garantem ganhos.</p></footer></main>
+<script>
+const snapshot = null;
+const el=id=>document.getElementById(id), money=x=>x.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}), color=x=>x<0?'down':x>0?'up':'', val=x=>'<span class="'+color(x)+'">'+money(x)+'</span>', date=x=>x.slice(0,10).split('-').reverse().join('/')+x.slice(10);
+let data={},points=[];
+el('title').textContent=snapshot?'Histórico anual · dez/2025 a nov/2026':'Monitor de estratégias · M5';
+function table(head,rows){return '<div class="scroll"><table><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+(rows.length?'':'<p>Sem operações encerradas.</p>')+'</div>'}
+function plot(){
+ const c=el('chart');if(!c)return;
+ const w=c.clientWidth,h=193,g=c.getContext('2d');c.width=w*2;c.height=h*2;g.scale(2,2);
+ const amounts=points.map(p=>p[1]),lo=Math.min(...amounts),hi=Math.max(...amounts),span=hi-lo||1;
+ const x=i=>66+i*(w-76)/Math.max(1,points.length-1),y=n=>168-(n-lo)*150/span;
+ g.font='12px system-ui';g.fillStyle='#50697a';
+ for(let i=0;i<=3;i++){let n=lo+i*span/3;g.fillText(n.toFixed(2).replace('.',','),0,y(n)+4);g.fillStyle='#e6eef3';g.fillRect(66,y(n),w-66,1);g.fillStyle='#50697a'}
+ g.strokeStyle='#078379';g.lineWidth=2;g.beginPath();points.forEach((p,i)=>g.lineTo(x(i),y(p[1])));g.stroke();
+ const hover=i=>el('tip').textContent=points[i][0]+'  ·  '+money(points[i][1]);hover(points.length-1);
+ c.onpointermove=e=>hover(Math.max(0,Math.min(points.length-1,Math.round((e.offsetX-66)/(w-76)*(points.length-1)))));
+}
+function render(){
+ const item=data[el('pair').value],out=el('report');if(!item)return;
+ el('state').textContent=[item.status,item.vela&&'Última M5 '+item.vela,item.inicio&&'Início '+item.inicio,item.checked&&'Consulta '+new Date(item.checked*1000).toLocaleTimeString('pt-BR'),snapshot?'Swap de compra −8,207 e venda +4,327 pontos':item.swap?'Swap em pontos '+item.swap.join(' / '):'Swap não informado, assumido zero'].filter(Boolean).join('  •  ');
+ if(!item.accounts){out.innerHTML='';return}
+ const rows=item.accounts.filter(r=>r.inicial==el('capital').value&&r.passo==el('step').value),a=rows.find(r=>r.perfil==el('profile').value),t=a.trades,b=a.inicial,net=a.realizado-b;
+ let balance=b,peak=b,dd=0,gain=0,loss=0,days={},hours={};points=[['Inicial',b]];
+ for(const r of rows)for(const p of r.trades){const d=p.end.slice(0,10);days[d]??={};days[d][r.perfil]=(days[d][r.perfil]||0)+p.pnl}
+ for(const p of t){balance+=p.pnl;peak=Math.max(peak,balance);dd=Math.max(dd,100*(peak-balance)/peak);points.push([date(p.end),balance]);gain+=Math.max(0,p.pnl);loss+=Math.min(0,p.pnl);const k=p.start.slice(11,13);hours[k]??=[0,0];hours[k][0]++;hours[k][1]+=p.pnl}
+ const card=(label,v,n)=>'<div><small>'+label+'</small><strong>'+v+'</strong><small>'+n+'</small></div>',pos=a.aberta;
+ out.innerHTML='<div class="cards">'+card('Saldo realizado',money(a.realizado),t.length+' encerradas · '+a.recusadas+' recusas')+card('Resultado',val(net),(100*net/b).toFixed(2)+'% sobre a banca')+card('Ganhos',val(gain),t.filter(p=>p.pnl>0).length+' positivas')+card('Perdas',val(loss),t.filter(p=>p.pnl<0).length+' negativas')+'</div>'+
+ '<div class="grid"><section><div class="row"><h2>Saldo por operação · R$</h2><small>Queda máxima '+dd.toFixed(2)+'%</small></div><canvas id="chart"></canvas><small id="tip"></small></section><section><h2>Comparar estratégias</h2>'+table(['Perfil','Fechadas','Resultado','Saldo'],rows.map(r=>['<button data-p="'+r.perfil+'">'+r.perfil+'</button>',r.trades.length,val(r.realizado-b),money(r.realizado)]))+'</section></div>'+
+ '<section>'+(snapshot?'O histórico encerra posições remanescentes no fim da amostra.':pos?'Posição simulada · '+(pos.side=='buy'?'Compra':'Venda')+' de '+pos.units+' unidades a '+pos.price.toFixed(5)+' · '+date(pos.start)+' · Estimativa na abertura M5 '+val(pos.pnl):'Nenhuma posição simulada aberta neste cenário.')+'</section>'+
+ '<div class="grid"><section><h2>Resultado por dia de saída</h2>'+table(['Dia',...rows.map(r=>r.perfil)],Object.keys(days).sort().reverse().map(d=>[date(d),...rows.map(r=>days[d][r.perfil]==null?'—':val(days[d][r.perfil]))]))+'</section><section><h2>Hora de entrada · por resultado total</h2><p>Comparação exploratória. Poucos casos tornam o ranking instável.</p>'+table(['Hora','Casos','Média','Total'],Object.entries(hours).sort((a,b)=>b[1][1]-a[1][1]).map(([k,[n,s]])=>[k+'h',n,val(s/n),val(s)]))+'</section></div>'+
+ '<section><h2>Operações encerradas</h2>'+table(['Entrada','Saída','Lado','Unidades','Motivo','Resultado'],t.slice().reverse().map(p=>[date(p.start),date(p.end),p.side=='buy'?'Compra':'Venda',p.units,({fim:'Fim da amostra',SL_HIT:'Stop',TP_HIT:'Alvo',reversao:'Reversão'})[p.reason]||p.reason,val(p.pnl)]))+'</section>';
+ out.querySelectorAll('button').forEach(btn=>{if(btn.dataset.p==a.perfil)btn.closest('tr').className='active';btn.onclick=()=>{el('profile').value=btn.dataset.p;render()}});plot()
+}
+let previous='';
+async function refresh(){
+ try{let raw=snapshot?JSON.stringify(snapshot):await (await fetch('/dados',{signal:AbortSignal.timeout(6000)})).text();
+ if(raw!==previous){data=JSON.parse(raw);if(!el('pair').length)Object.keys(data).forEach(k=>el('pair').add(new Option(k,k)));render();previous=raw}
+ el('warn').textContent=Object.entries(data).filter(([k,o])=>o.status.startsWith('Pausa')||Date.now()/1000-o.checked>240).map(([k])=>k+' em pausa ou sem consulta recente').join(' · ')
+ }catch(e){el('warn').textContent='Sem atualização. Verifique o terminal. Dados anteriores podem estar desatualizados.'}
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=render);window.onresize=plot;refresh();if(!snapshot)setInterval(refresh,10000);
+</script></html>

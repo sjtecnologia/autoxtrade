@@ -201,8 +201,14 @@ def account(paths, initial, step, costs):
                 sem_maior_ganho=balance-best, queda_realizada_pct=drawdown), ledger
 
 
-def compare(frame, symbol, costs, start):
+def compare(frame, symbol, costs, start, *, next_open=None):
     frames = {m: indicators(frame, m) for m in (15, 30, 60)}
+    if next_open is not None:
+        stamp, price = next_open
+        if stamp <= frame.index[-1]:
+            raise ValueError("Abertura anterior à última vela fechada")
+        frame = frame.copy()
+        frame.loc[stamp] = dict(open=price, high=price, low=price, close=price, volume=0)
     summary, trades = [], []
     for minutes in (60, 30, 15):
         entries, exits = signals(frames, minutes)
@@ -211,7 +217,7 @@ def compare(frame, symbol, costs, start):
             if interval != minutes:
                 continue
             paths = list(candidates(frame, (eligible, exits), profile, costs))
-            for initial in (100, 200):
+            for initial in (100, 200, 500, 1000):
                 for step in (1000, 100, 10):
                     key = dict(simbolo=symbol, perfil=profile, inicial=initial, passo=step,
                                adicional_pips=costs.extra_pips)
