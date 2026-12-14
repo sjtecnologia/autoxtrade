@@ -1,4 +1,10 @@
 import unittest
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from datetime import datetime, timezone
+from paper.collect_eurusd import request
+from paper.eurusd_lab import load_m5
 from decimal import Decimal
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -39,3 +45,29 @@ class LabTests(unittest.TestCase):
             self.assertEqual(replay(frame)["exit_reasons"], {"END_OF_DATA": 1})
             self.assertEqual(replay(frame, atr_stop_multiple=Decimal(2))["exit_reasons"], {"SL": 1})
             self.assertEqual(replay(frame, max_range_atr=2)["total_trades"], 0)
+
+    def test_symbol_routing(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "DWX_Orders.txt").write_text('{"account_info":{"number":1234}}')
+            source = folder / "DWX_Historic_Data.txt"
+            start = datetime(2026, 1, 5, tzinfo=timezone.utc)
+            end = datetime(2026, 1, 6, tzinfo=timezone.utc)
+            times = pd.date_range(start, periods=90, freq="5min")
+            rows = {t.strftime("%Y.%m.%d %H:%M"): dict(open=1, high=1, low=1, close=1, tick_volume=1)
+                    for t in times}
+
+            for symbol in ("EURUSD", "EURUSD.sd", "EURUSD.x"):
+                def answer(_):
+                    slot = folder / "DWX_Commands_0.txt"
+                    self.assertIn(f"|GET_HISTORIC_DATA|{symbol},M5,", slot.read_text())
+                    slot.unlink()
+                    source.write_text(json.dumps({f"{symbol}_M5": rows}))
+
+                source.unlink(missing_ok=True)
+                with patch("paper.collect_eurusd.time.sleep", answer):
+                    self.assertEqual(request(folder, "1234", start, end, symbol), rows)
+                self.assertEqual(len(load_m5(source, symbol)), 89)
+                if symbol != "EURUSD":
+                    with self.assertRaises(ValueError):
+                        load_m5(source)

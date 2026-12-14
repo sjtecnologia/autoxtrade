@@ -9,19 +9,22 @@ import tempfile
 import time
 
 DWX = Path.home() / "Library/Application Support/net.metaquotes.wine.metatrader5/drive_c/Program Files/MetaTrader 5/MQL5/Files/DWX"
-KEY = "EURUSD_M5"
+SYMBOLS = ("EURUSD", "EURUSD.sd", "EURUSD.x")
 
 
-def request(folder, login, start, end):
+def request(folder, login, start, end, symbol="EURUSD"):
+    if symbol not in SYMBOLS:
+        raise ValueError("Símbolo EURUSD desconhecido")
     orders = json.loads((folder / "DWX_Orders.txt").read_bytes())
     if str(orders["account_info"]["number"]) != login:
         raise RuntimeError("Confira o número da demo no MT5.")
     if any(folder.glob("DWX_Commands_*.txt")):
         raise RuntimeError("Pedido DWX pendente. Aguarde e tente novamente.")
+    key = f"{symbol}_M5"
     source = folder / "DWX_Historic_Data.txt"
     previous = source.stat().st_mtime_ns if source.exists() else None
     command_id = secrets.randbelow(2_000_000_000) + 1
-    command = f"<:{command_id}|GET_HISTORIC_DATA|EURUSD,M5,{int(start.timestamp())},{int(end.timestamp())}:>"
+    command = f"<:{command_id}|GET_HISTORIC_DATA|{symbol},M5,{int(start.timestamp())},{int(end.timestamp())}:>"
     slot = folder / "DWX_Commands_0.txt"
     with tempfile.NamedTemporaryFile(dir=folder) as tmp:
         tmp.write(command.encode("ascii"))
@@ -32,7 +35,7 @@ def request(folder, login, start, end):
         try:
             if slot.exists() or source.stat().st_mtime_ns == previous:
                 continue
-            rows = json.loads(source.read_bytes())[KEY]
+            rows = json.loads(source.read_bytes())[key]
             if rows and min(rows) >= start.strftime("%Y.%m.%d") and max(rows) <= end.strftime("%Y.%m.%d %H:%M"):
                 return rows
         except (OSError, ValueError, KeyError):
@@ -44,10 +47,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", required=True)
     parser.add_argument("--folder", type=Path, default=DWX)
+    parser.add_argument("--symbol", choices=SYMBOLS, default="EURUSD")
     args = parser.parse_args()
+    key = f"{args.symbol}_M5"
     if not (args.folder / "DWX_Orders.txt").is_file():
         parser.error("Abra o MT5 com DWX_Server_MT5 na demo.")
     archive = Path.home() / "Desktop" / "Autoxtrade-M5"
+    if args.symbol != "EURUSD":
+        archive = archive / args.symbol
     archive.mkdir(parents=True, exist_ok=True)
     source = args.folder / "DWX_Historic_Data.txt"
     if source.exists():
@@ -60,19 +67,19 @@ def main():
     for start, end in zip(bounds, bounds[1:]):
         path = archive / f"{start:%Y-%m}.json"
         if path.exists():
-            rows = json.loads(path.read_bytes())[KEY]
+            rows = json.loads(path.read_bytes())[key]
         else:
-            rows = request(args.folder, args.demo, start, end)
+            rows = request(args.folder, args.demo, start, end, args.symbol)
             if len(rows) < 4500:
                 raise RuntimeError(f"{start:%Y-%m}: histórico incompleto. Confira o limite de barras do MT5.")
             with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
-                tmp.write(json.dumps({KEY: rows}).encode())
+                tmp.write(json.dumps({key: rows}).encode())
             os.replace(tmp.name, path)
         merged.update(rows)
         print(start.strftime("%Y-%m"), len(rows), flush=True)
-    output = archive / "EURUSD_M5_anual.txt"
+    output = archive / f"{key}_anual.txt"
     with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
-        tmp.write(json.dumps({KEY: merged}).encode())
+        tmp.write(json.dumps({key: merged}).encode())
     os.replace(tmp.name, output)
     print(output)
 

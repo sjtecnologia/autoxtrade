@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from paper.backtest import replay
+from paper.collect_eurusd import SYMBOLS
 from trading import didi_strategy
 
 PROFILES = {
@@ -22,8 +23,12 @@ PROFILES = {
 }
 
 
-def load_m5(path):
-    rows = json.loads(path.read_bytes())["EURUSD_M5"]
+def load_m5(path, symbol="EURUSD", *, completed_year=False):
+    payload = json.loads(path.read_bytes())
+    key = f"{symbol}_M5"
+    if key not in payload:
+        raise ValueError(f"Histórico incompatível. Esperado {key}, encontrado {list(payload)}")
+    rows = payload[key]
     frame = pd.DataFrame.from_dict(rows, orient="index").sort_index()
     frame.index = pd.to_datetime(frame.index, format="%Y.%m.%d %H:%M")
     frame = frame.rename(columns={"tick_volume": "volume"})
@@ -35,6 +40,8 @@ def load_m5(path):
             or (frame.low > prices.min(axis=1)).any() or (frame.high < prices.max(axis=1)).any()):
         raise ValueError("Verifique os dados de EURUSD M5")
     # The last DWX candle may still be forming.
+    if completed_year and frame.index[-1] < pd.Timestamp("2026-12-01") and pd.Timestamp.now(tz="UTC") >= pd.Timestamp("2026-12-02", tz="UTC"):
+        return frame
     return frame.iloc[:-1]
 
 
@@ -100,6 +107,7 @@ def compare(frame, args, period, start=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arquivo", type=Path)
+    parser.add_argument("--symbol", choices=SYMBOLS, default="EURUSD")
     parser.add_argument("--annual", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     for key, default in {"fx": "5", "units": "1000", "risk": "1", "leverage": "500",
@@ -113,7 +121,7 @@ def main():
         parser.error("Confira câmbio, unidades, risco e alavancagem")
     if didi_strategy.ta is None:
         parser.error("Instale pandas-ta")
-    frame = load_m5(args.arquivo)
+    frame = load_m5(args.arquivo, args.symbol, completed_year=args.annual)
     if args.annual:
         start, split, end = map(pd.Timestamp, ["2025-12-01", "2026-08-01", "2026-12-01"])
         frame = frame[(frame.index >= start) & (frame.index < end)]
@@ -127,6 +135,7 @@ def main():
     else:
         rows = list(compare(frame, args, "amostra"))
     table = pd.DataFrame(rows)
+    table.insert(0, "simbolo", args.symbol)
     table.to_csv(args.out, index=False, encoding="utf-8-sig")
     print(table.to_string(index=False))
 
