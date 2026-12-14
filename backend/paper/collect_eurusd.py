@@ -1,0 +1,81 @@
+"""Request only EURUSD M5 history from the local demo DWX server."""
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import secrets
+import tempfile
+import time
+
+DWX = Path.home() / "Library/Application Support/net.metaquotes.wine.metatrader5/drive_c/Program Files/MetaTrader 5/MQL5/Files/DWX"
+KEY = "EURUSD_M5"
+
+
+def request(folder, login, start, end):
+    orders = json.loads((folder / "DWX_Orders.txt").read_bytes())
+    if str(orders["account_info"]["number"]) != login:
+        raise RuntimeError("Confira o número da demo no MT5.")
+    if any(folder.glob("DWX_Commands_*.txt")):
+        raise RuntimeError("Pedido DWX pendente. Aguarde e tente novamente.")
+    source = folder / "DWX_Historic_Data.txt"
+    previous = source.stat().st_mtime_ns if source.exists() else None
+    command_id = secrets.randbelow(2_000_000_000) + 1
+    command = f"<:{command_id}|GET_HISTORIC_DATA|EURUSD,M5,{int(start.timestamp())},{int(end.timestamp())}:>"
+    slot = folder / "DWX_Commands_0.txt"
+    with tempfile.NamedTemporaryFile(dir=folder) as tmp:
+        tmp.write(command.encode("ascii"))
+        tmp.flush()
+        os.link(tmp.name, slot)
+    for _ in range(120):
+        time.sleep(0.5)
+        try:
+            if slot.exists() or source.stat().st_mtime_ns == previous:
+                continue
+            rows = json.loads(source.read_bytes())[KEY]
+            if rows and min(rows) >= start.strftime("%Y.%m.%d") and max(rows) <= end.strftime("%Y.%m.%d %H:%M"):
+                return rows
+        except (OSError, ValueError, KeyError):
+            continue
+    raise RuntimeError(f"Sem histórico de {start:%Y-%m}. Confira DWX, Experts e o limite de barras do MT5.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--demo", required=True)
+    parser.add_argument("--folder", type=Path, default=DWX)
+    args = parser.parse_args()
+    if not (args.folder / "DWX_Orders.txt").is_file():
+        parser.error("Abra o MT5 com DWX_Server_MT5 na demo.")
+    archive = Path.home() / "Desktop" / "Autoxtrade-M5"
+    archive.mkdir(parents=True, exist_ok=True)
+    source = args.folder / "DWX_Historic_Data.txt"
+    if source.exists():
+        with tempfile.NamedTemporaryFile(dir=archive, prefix="anterior-", delete=False) as backup:
+            backup.write(source.read_bytes())
+    # Encode server wall times directly, as expected by MQL CopyRates.
+    bounds = [datetime(2025, 12, 1, tzinfo=timezone.utc)]
+    bounds.extend(datetime(2026, month, 1, tzinfo=timezone.utc) for month in range(1, 13))
+    merged = {}
+    for start, end in zip(bounds, bounds[1:]):
+        path = archive / f"{start:%Y-%m}.json"
+        if path.exists():
+            rows = json.loads(path.read_bytes())[KEY]
+        else:
+            rows = request(args.folder, args.demo, start, end)
+            if len(rows) < 4500:
+                raise RuntimeError(f"{start:%Y-%m}: histórico incompleto. Confira o limite de barras do MT5.")
+            with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
+                tmp.write(json.dumps({KEY: rows}).encode())
+            os.replace(tmp.name, path)
+        merged.update(rows)
+        print(start.strftime("%Y-%m"), len(rows), flush=True)
+    output = archive / "EURUSD_M5_anual.txt"
+    with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
+        tmp.write(json.dumps({KEY: merged}).encode())
+    os.replace(tmp.name, output)
+    print(output)
+
+
+if __name__ == "__main__":
+    main()
