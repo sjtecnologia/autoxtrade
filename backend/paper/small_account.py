@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from paper.collect_eurusd import USD_PAIRS
+from paper.variants import VARIANTS, CALENDAR, Schedule, allowed, context, trail
 from paper.eurusd_lab import aggregate, load_m5
 from trading.didi_strategy import (
     _build_indicator_frame, evaluate_entry, evaluate_exit, evaluate_paper_stop_target,
@@ -126,7 +127,7 @@ def protected_stop(stop, entry, sign, risk, close, profile):
     return entry + sign * max(sign * (stop - entry), risk * locked)
 
 
-def simulate_path(bars, start, signal, exits, profile, costs):
+def simulate_path(bars, start, signal, exits, profile, costs, trailing=None):
     """Return one candidate path in USD per base unit. Entry uses the next M5 open."""
     side = signal.direction
     sign = 1 if side == "buy" else -1
@@ -160,6 +161,8 @@ def simulate_path(bars, start, signal, exits, profile, costs):
         closed = bar.Index + pd.Timedelta(minutes=5)
         if closed.minute % PROFILES[profile] == 0:
             stop = protected_stop(stop, entry, sign, risk, price, profile)
+            if trailing is not None and closed in trailing:
+                stop = trail(stop, entry, sign, risk, price, trailing[closed]["atr"])
     swap = rollover(first.Index, bar.Index, sign, costs)
     return dict(entrada=first.Index, saida=bar.Index, lado=side, preco=entry,
                 initial_stop=float(signal.stop_loss), final_stop=stop, target=target,
@@ -167,7 +170,7 @@ def simulate_path(bars, start, signal, exits, profile, costs):
                 resultado_unitario=sign * (price - entry) - slip + swap)
 
 
-def candidates(frame, signals_for_period, profile, costs):
+def candidates(frame, signals_for_period, profile, costs, trailing=None):
     entries, exits = signals_for_period
     bars = list(frame.itertuples())
     for stamp, signal in entries.items():
@@ -175,7 +178,7 @@ def candidates(frame, signals_for_period, profile, costs):
             continue
         if profile == "MTF_horas" and not 7 <= stamp.hour < 20:
             continue
-        trade = simulate_path(bars, frame.index.get_loc(stamp), signal, exits, profile, costs)
+        trade = simulate_path(bars, frame.index.get_loc(stamp), signal, exits, profile, costs, trailing)
         if trade:
             yield trade
 
@@ -217,7 +220,7 @@ def account(paths, initial, step, costs, *, audit=None):
                 sem_maior_ganho=balance-best, queda_realizada_pct=drawdown), ledger
 
 
-def compare(frame, symbol, costs, start, *, next_open=None, chart=None):
+def compare(frame, symbol, costs, start, *, next_open=None, chart=None, schedule=None):
     frames = {m: indicators(frame, m) for m in (15, 30, 60)}
     if chart is not None:
         from paper.decision_chart import execution_bars
@@ -232,10 +235,23 @@ def compare(frame, symbol, costs, start, *, next_open=None, chart=None):
     for minutes in (60, 30, 15):
         entries, exits = signals(frames, minutes, chart=chart, start=start)
         eligible = {stamp: signal for stamp, signal in entries.items() if stamp >= start}
+        info = context(frames[minutes])
+        if minutes == 30:
+            for stamp, row in info.items():
+                row["news"] = schedule.status(stamp) if schedule else "missing"
+        if chart is not None:
+            for bar in chart[str(minutes)]:
+                bar.update(info[pd.Timestamp(bar["end"])])
+        experiments = {}
         for profile, interval in PROFILES.items():
-            if interval != minutes:
-                continue
-            paths = list(candidates(frame, (eligible, exits), profile, costs))
+            if minutes == interval:
+                experiments[profile] = list(candidates(frame, (eligible, exits), profile, costs))
+        if minutes == 30:
+            dynamic = list(candidates(frame, (eligible, exits), "M30", costs, info))
+            for profile in VARIANTS + (CALENDAR if schedule is not None else ()):
+                pool = dynamic if profile in ("M30_ATR", "M30_Completa") else experiments["M30"]
+                experiments[profile] = [p for p in pool if allowed(profile, info[p["entrada"]], p["lado"])]
+        for profile, paths in experiments.items():
             for initial in (100, 200, 500, 1000):
                 for step in (1000, 100, 10):
                     key = dict(simbolo=symbol, perfil=profile, inicial=initial, passo=step,
@@ -257,6 +273,7 @@ def main():
     parser.add_argument("--end", type=pd.Timestamp, default="2026-12-01")
     parser.add_argument("--fx", type=float, default=5)
     parser.add_argument("--extra", type=float, default=0)
+    parser.add_argument("--calendar", type=Path, help="Registro prospectivo de eventos MT5")
     parser.add_argument("--swaps", type=Path, help="JSON por símbolo com [pontos compra, pontos venda]")
     args = parser.parse_args()
     swaps = {"EURUSD.sd": [-8.207, 4.327]}
@@ -285,7 +302,10 @@ def main():
             parser.error(f"Cobertura insuficiente para {symbol}")
         if sample.index.to_series().diff().max() > pd.Timedelta(days=5) or len(sample) < 150 * (args.end - args.start).days:
             parser.error(f"Lacuna extensa para {symbol}")
-        summary, ledger = compare(frame, symbol, costs, args.start)
+        schedule = Schedule(args.calendar, symbol) if args.calendar else None
+        if schedule is not None and not any(schedule.status(t) != "missing" for t in sample.index):
+            parser.error("Sem cobertura do calendário no período")
+        summary, ledger = compare(frame, symbol, costs, args.start, schedule=schedule)
         summaries.append(summary)
         ledgers.append(ledger)
     summary = pd.concat(summaries, ignore_index=True)

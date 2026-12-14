@@ -14,7 +14,7 @@ const marketChart = (() => {
     [green,red,blue,gold,purple,gray]=night?['#48dab4','#ff8696','#7daaff','#ffbd70','#be9aff','#aec3da']:['#007b67','#bc4253','#185bd3','#ae6000','#7640bb','#637b92'];
     const ink=night?'#dfefff':'#192c46';
     const panel=$('market'), c=$('candles'), profile=a.perfil;
-    const period=profile==='H1'?60:profile==='M30'?30:15;
+    const period=profile==='H1'?60:profile.startsWith('M30')?30:15;
     const context=a.simbolo+profile;
     if(context!==key){key=context;raw=false;focus=until=null}
     const bars=item.chart?.[raw?5:period];
@@ -29,7 +29,7 @@ const marketChart = (() => {
     $('marketTitle').textContent=a.simbolo+' · '+profile;
     const legend=(color,name)=>'<b style="color:'+color+'">'+name+'</b>';
     $('keys').innerHTML=(raw?'':legend(blue,'━ MM3')+legend(gold,'━ MM8')+legend(purple,'━ MM20')+
-      legend(gray,'┄ Bollinger')+legend(ink,'◆ Sinal'))+
+      legend(gray,'┄ Bollinger')+legend(green,'┄ Suporte')+legend(red,'┄ Resistência')+legend(ink,'◆ Sinal'))+
       legend(green,'▲ Compra')+legend(red,'▼ Venda')+legend(ink,'× Saída');
     const trades=a.aberta?[...a.trades,a.aberta]:a.trades;
     const decisions=item.chart[period];
@@ -56,7 +56,14 @@ const marketChart = (() => {
     $('explain').textContent='Velas fechadas no horário do MT5. Toque ou use as setas para inspecionar. '+
       (raw?'As execuções são agrupadas por vela de 5 minutos.':'O sinal é avaliado no fechamento. A entrada simulada usa a abertura M5 seguinte, se houver saldo, margem e posição livre.')+
       (recent.length?' Após a última vela fechada · '+recent.join(' · '):'');
-    function eligible(b){return b.signal && (profile!=='MTF_horas'||b.session)}
+    const sr=['M30_SR','M30_Completa'].includes(profile);
+    const trend=['M30_Tendencia','M30_Completa'].includes(profile);
+    const calendar=['M30_Controle','M30_Noticias'].includes(profile);
+    function eligible(b){
+      return b.signal && (profile!=='MTF_horas'||b.session)
+        && (!sr||b['room_'+b.signal]) && (!trend||b.regime===(b.signal==='buy'?1:-1))
+        && (!calendar||b.news==='clear'||(profile==='M30_Controle'&&b.news==='blocked'))
+    }
     draw=()=>{
       if(panel.hidden || !c.clientWidth)return;
       const w=c.clientWidth,h=c.clientHeight,scale=Math.min(3,window.devicePixelRatio||1);
@@ -112,6 +119,11 @@ const marketChart = (() => {
       }
       $('levels').textContent=levels.map(([name,v])=>name+' '+num(v)).join(' · ');
       const limits=levels.map(l=>l[1]);
+      const bands=!raw&&shown.every(r=>r.support!=null&&r.resistance!=null);
+      if(bands)for(const r of shown)limits.push(r.support,r.resistance);
+      $('regime').textContent=!raw&&b.atr!=null?['Baixa','Lateral ou indefinido','Alta'][1+b.regime]+
+        ' · ATR '+num(b.atr)+(b.support!=null?' · Suporte '+num(b.support)+' · Resistência '+num(b.resistance):''):'';
+
       const high=Math.max(...limits,...shown.flatMap(r=>raw?[r.high]:[r.high,r.bb_upper,r.ma3,r.ma8,r.ma20]));
       const low=Math.min(...limits,...shown.flatMap(r=>raw?[r.low]:[r.low,r.bb_lower,r.ma3,r.ma8,r.ma20]));
       const y=v=>bottom-(v-low)*(bottom-top)/(high-low||1);
@@ -120,6 +132,7 @@ const marketChart = (() => {
         const p=low+(high-low)*j/4;line(0,y(p),width,y(p),night?'#30475e':'#dfe8ef');label(num(p),width+6,y(p)+4,gray)
       }
       if(!raw){
+        if(bands){curve('support',y,green,[7,5]);curve('resistance',y,red,[7,5])}
         for(const f of ['bb_upper','bb_lower'])curve(f,y,gray,[4,3]);
         curve('ma3',y,blue);curve('ma8',y,gold);curve('ma20',y,purple)
       }
@@ -173,7 +186,10 @@ const marketChart = (() => {
         check(b.strength,'ADX ≥ 23 e subindo');check(b.expanding,'Bollinger em expansão acima de 105% da média');
         if(period===15)check(dir!==0&&dir===b.trend,'M30 e H1 alinhados com M15');
         if(profile==='MTF_horas')check(b.session,'Entrada das 07h às 19h59');
-        let message='Sem sinal de entrada';
+        if(sr)check(!!b.signal&&b['room_'+b.signal],'Rompimento ou espaço de 1 ATR');
+        if(trend)check(!!b.signal&&b.regime===(b.signal==='buy'?1:-1),'Tendência alinhada');
+        if(calendar)check(b.news==='clear'||(profile==='M30_Controle'&&b.news==='blocked'),b.news==='missing'?'Agenda ausente':profile==='M30_Controle'?'Agenda disponível':'Fora da janela de notícias');
+        let message=b.signal?'Sinal base filtrado':'Sem sinal de entrada';
         if(eligible(b)){
           const trade=trades.find(p=>p.start===b.end);
           message='Sinal de '+side(b.signal).toLowerCase()+' · stop inicial '+num(b.stop)+' · alvo '+num(b.target);

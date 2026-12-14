@@ -19,6 +19,7 @@ from paper.collect_eurusd import DWX, USD_PAIRS, request
 from paper.eurusd_lab import load_m5
 from paper.live_quotes import quotes, subscribe
 from paper.small_account import Costs, compare
+from paper.variants import Schedule
 
 PAGE = Path(__file__).with_name("demo_monitor.html")
 ARCHIVE = Path.home() / "Desktop" / "Autoxtrade-M5" / "Monitor"
@@ -135,12 +136,14 @@ def update(root, symbol, login, folder, swaps, last):
         raise ValueError("Abertura inválida")
     costs = Costs(long_points=swaps[0], short_points=swaps[1])
     chart = {}
-    summary, ledger = compare(frame, symbol, costs, begin, next_open=(current, price), chart=chart)
+    schedule = Schedule(folder / f"AutoxAgenda_{login}.txt", symbol)
+    summary, ledger = compare(frame, symbol, costs, begin, next_open=(current, price),
+                              chart=chart, schedule=schedule)
     if not begin_file.exists():
         save(begin_file, str(begin).encode())
     save(path, json.dumps({key: merged}).encode())
     return dict(status="Atualizado", checked=time.time(), vela=latest, inicio=str(begin)[:16],
-                price=price, chart=chart, accounts=accounts(summary, ledger, True))
+                price=price, chart=chart, news=schedule.status(current), accounts=accounts(summary, ledger, True))
 
 
 def serve(state, port, folder=DWX, login=None):

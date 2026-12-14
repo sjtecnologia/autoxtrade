@@ -37,7 +37,9 @@ main,header div{width:min(1540px,96%)}
 #market.full canvas,#market:fullscreen canvas{height:max(450px,calc(100dvh - 230px))}
 body:has(.full){overflow:hidden}
 button:disabled{opacity:.45;cursor:default}
-#refusals{margin:14px 0}
+#refusals,#lab{margin:14px 0}
+#regime{font-size:14px;padding:10px 0;line-height:1.6}
+#lab button{white-space:nowrap}#lab .scroll{max-height:640px}
 body.dark{color-scheme:dark;background:#091521;color:#e2edf7}
 .dark section,.dark .cards>div,.dark select,.dark button,.dark thead{color:#e4edf8;background:#102234;border-color:#2e465d}
 .dark #market button[aria-pressed=true],.dark tr.active{background:#205064}
@@ -66,7 +68,7 @@ body.dark{color-scheme:dark;background:#091521;color:#e2edf7}
 <div class="row" id="prices"><div id="bidask"></div><div id="clock"></div></div><div id="layout"><div><div id="keys"></div><div id="ohlc"></div>
 <canvas id="candles" tabindex="0" aria-label="Velas fechadas. Use as setas para consultar cada vela."></canvas>
 </div><aside id="analysis"><h3>Decisão do robô</h3><div id="score"></div><div id="readout"></div><div id="checks"></div>
-<div id="levels"></div><small id="explain"></small></aside></div></section><section id="refusals" hidden></section><div id="report"></div>
+<div id="regime"></div><div id="levels"></div><small id="explain"></small></aside></div></section><section id="lab" hidden></section><section id="refusals" hidden></section><div id="report"></div>
 <footer><b>Como interpretar</b><p>Horários do servidor MT5. H1 usa proteção do stop. M30 inclui saída por reversão. MTF combina M15, M30 e H1. MTF_horas também filtra o horário de entrada. Cada cenário admite uma posição por vez. Recusas indicam que o mínimo não coube no risco ou na margem.</p>
 <p>Risco planejado de 1% por entrada, sujeito a perdas maiores. Dólar a R$ 5, alavancagem de 1 para 500, comissão zero, spread estimado de 1,3 a 3 pips e deslizamento de 0,1 pip por lado. O mínimo observado no EURUSD.sd da Equiti é de 1.000 unidades. Os cenários menores usam os mesmos preços e custos estimados. Resultados passados não garantem ganhos.</p></footer></main>
 <script src="/decision_chart.js"></script>
@@ -87,13 +89,42 @@ function plot(){
  const hover=i=>el('tip').textContent=points[i][0]+'  ·  '+money(points[i][1]);hover(points.length-1);
  c.onpointermove=e=>hover(Math.max(0,Math.min(points.length-1,Math.round((e.offsetX-66)/(w-76)*(points.length-1)))));
 }
+function lab(item,rows,active){
+ const node=el('lab'),m=rows.find(r=>r.perfil==='M30'),ctrl=rows.find(r=>r.perfil==='M30_Controle');
+ if(!ctrl||!m)return;
+ const status={clear:'Agenda disponível',blocked:'Janela de alto impacto',missing:'Sem agenda recente · controle e notícias em pausa para novas entradas'};
+ function stats(r){
+  const hours={};let high=r.inicial,bal=high,dd=0;
+  for(const t of r.trades){
+   const h=t.start.slice(11,13);hours[h]??={n:0,s:0};hours[h].n++;hours[h].s+=t.pnl;
+   bal+=t.pnl;high=Math.max(high,bal);dd=Math.max(dd,100*(high-bal)/high)
+  }
+  const best=Object.entries(hours).filter(([h,v])=>v.n>=10&&v.s>0).sort((a,b)=>b[1].s-a[1].s)[0];
+  const base=r.perfil==='M30_Noticias'?ctrl:r.perfil.startsWith('M30_')&&r!==ctrl?m:null;
+  return ['<button data-p="'+r.perfil+'">'+r.perfil+'</button>',r.trades.length,val(bal-r.inicial),dd.toFixed(2).replace('.',',')+'%',base&&base.trades.length&&r.trades.length?val(bal-base.realizado):'—',best?best[0]+'h · '+money(best[1].s)+' ('+best[1].n+')':'—']
+ }
+ node.hidden=false;
+ node.innerHTML='<h2>Laboratório · resultados realizados</h2><p>'+status[item.news]+'</p>'+
+ table(['Estratégia','Fechadas','Resultado','Queda máx.','Diferença¹','Melhor hora²'],rows.map(stats))+
+ '<small>¹ SR, Tendencia, ATR e Completa usam M30 como referência. Noticias usa Controle. Ambos exigem cobertura do calendário. ² Maior resultado total positivo por hora de entrada, com pelo menos dez operações. Horário do MT5.</small>'+
+ '<p>SR exige rompimento ou espaço de 1 ATR até a barreira. Tendencia exige ADX ≥ 25 e direção da média de 20 períodos. ATR aproxima o stop a 2 ATR após avanço de meio risco inicial. Completa reúne as três regras. Noticias bloqueia novas entradas 30 minutos antes e depois de eventos de alto impacto, ou o dia inteiro quando o horário é incerto.</p>';
+ node.querySelectorAll('button').forEach(btn=>{if(btn.dataset.p===active.perfil)btn.closest('tr').className='active';btn.onclick=()=>{el('profile').value=btn.dataset.p;render();el('market').scrollIntoView()}})
+}
 function render(){
  const item=data[el('pair').value],out=el('report');if(!item)return;
- tiles();el('refusals').hidden=true;
+ const choice=el('profile'),old=choice.value;
+ if(item.accounts?.length){
+  const profiles=[...new Set(item.accounts.map(a=>a.perfil))];
+  if(profiles.join()!==Array.from(choice.options,o=>o.value).join()){
+   choice.replaceChildren(...profiles.map(p=>new Option(p,p)));
+   choice.value=profiles.includes(old)?old:'H1'
+  }
+ }
+ tiles();el('refusals').hidden=true;el('lab').hidden=true;
  el('state').textContent=[item.status,item.vela&&'Última M5 '+item.vela,item.inicio&&'Início '+item.inicio,item.checked&&'Consulta '+new Date(item.checked*1000).toLocaleTimeString('pt-BR'),snapshot?'Swap de compra −8,207 e venda +4,327 pontos':item.swap?'Swap em pontos '+item.swap.join(' / '):'Swap não informado, assumido zero'].filter(Boolean).join('  •  ');
  if(!item.accounts){el('market').hidden=true;out.innerHTML='';return}
  const rows=item.accounts.filter(r=>r.inicial==el('capital').value&&r.passo==el('step').value),a=rows.find(r=>r.perfil==el('profile').value),t=a.trades,b=a.inicial,net=a.realizado-b;
- marketChart(item,a);updatePrices();
+ marketChart(item,a);updatePrices();lab(item,rows,a);
  const log=a.refusals||[];
  el('refusals').hidden=false;
  const expanded=el('refusals').querySelector('details')?.open,scroll=el('refusals').querySelector('.scroll')?.scrollTop||0;
@@ -143,7 +174,7 @@ function updatePrices(){
   if(el('q-'+s))el('q-'+s).textContent=label;
   if(s===sym)el('bidask').textContent=live?label+' · DWX':label+' · sem cotação recente';
  }
- const mins=el('m5').getAttribute('aria-pressed')==='true'?5:({H1:60,M30:30}[el('profile').value]||15);
+ const mins=el('m5').getAttribute('aria-pressed')==='true'?5:(el('profile').value==='H1'?60:el('profile').value.startsWith('M30')?30:15);
  const mm=Number(item.vela?.slice(-2)),elapsed=((now/1000)%300),remain=Math.ceil((mins-mm%mins)*60-elapsed);
  const fresh=activeData&&item.vela&&Math.abs(Date.parse(item.vela.replaceAll(".","-").replace(" ","T")+":00Z")-now)<14*3600000&&!item.restart&&!item.status.startsWith('Pausa')&&now/1000-item.checked<180&&Math.floor(now/300000)%12===mm/5;
  el('clock').textContent=fresh?'Fechamento estimado · '+Math.floor(remain/60)+'min '+String(remain%60).padStart(2,'0')+'s':'Aguardando sincronização M5'
