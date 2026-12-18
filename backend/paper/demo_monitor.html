@@ -53,14 +53,14 @@ body.dark{color-scheme:dark;background:#091521;color:#e2edf7}
 @media(max-width:990px){#layout{grid-template-columns:minmax(0,1fr)}#pairs{grid-template-columns:repeat(2,minmax(0,1fr))}#pairs span{float:none;display:block}#market canvas{height:440px}#market.full canvas,#market:fullscreen canvas{height:65dvh;min-height:380px}}
 </style>
 <header><div><b>Autoxtrade <span> / LAB</span></b><span>SIMULAÇÃO • SEM ORDENS</span></div></header>
-<main><h1 id="title"></h1><p>Uma banca independente por par e estratégia. O tamanho da próxima entrada acompanha o saldo realizado.</p>
+<main><h1 id="title"></h1><p>Compare o capital compartilhado com as bancas individuais. Todas as operações são simuladas.</p>
 <div class="controls">
 <label>Par<select id="pair"></select></label>
 <label>Banca inicial<select id="capital"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select></label>
 <label>Mínimo e incremento<select id="step"><option value="10">10 unidades · hipótese</option><option value="100">100 unidades · hipótese</option><option value="1000">1.000 unidades</option></select></label>
 <label>Estratégia<select id="profile"><option>H1</option><option>M30</option><option>MTF</option><option>MTF_horas</option></select></label>
 <a id="csv" download="Diario_Autoxtrade.csv" href="/diario.csv">↓ Diário CSV</a></div>
-<div id="pairs"></div><div id="state"></div><p id="warn"></p><section id="market" hidden>
+<div id="pairs"></div><div id="state"></div><p id="warn"></p><section id="joint" style="margin:14px 0"></section><h2>Bancas individuais · par selecionado</h2><section id="market" hidden>
 <div class="row"><h2 id="marketTitle"></h2><div class="tools">
 <button id="theme">Modo escuro</button><button id="expand">Tela cheia</button><button id="minus" aria-label="Diminuir zoom">−</button><button id="plus" aria-label="Aumentar zoom">+</button><button id="period"></button><button id="m5">M5 · execuções</button>
 <button id="older" aria-label="Velas anteriores">←</button><button id="newer" aria-label="Velas seguintes">→</button>
@@ -110,6 +110,21 @@ function lab(item,rows,active){
  '<p>SR exige rompimento ou espaço de 1 ATR até a barreira. Tendencia exige ADX ≥ 25 e direção da média de 20 períodos. ATR aproxima o stop a 2 ATR após avanço de meio risco inicial. Completa reúne as três regras. Noticias bloqueia novas entradas 30 minutos antes e depois de eventos de alto impacto, ou o dia inteiro quando o horário é incerto.</p>';
  node.querySelectorAll('button').forEach(btn=>{if(btn.dataset.p===active.perfil)btn.closest('tr').className='active';btn.onclick=()=>{el('profile').value=btn.dataset.p;render();el('market').scrollIntoView()}})
 }
+let joint=null;
+function portfolio(){
+ const box=el('joint'), rows=joint?.rows?.filter(r=>r.initial==el('capital').value&&r.step==el('step').value);
+ if(!rows?.length){box.textContent=joint?.status||'Aguardando a banca compartilhada';return}
+ const active=rows.find(r=>r.profile===el('profile').value)||rows[0];
+ const open=r=>r.position?r.position.symbol+' · '+val(r.position.pnl):'—';
+ box.innerHTML='<h2>Banca única · '+money(active.initial)+' no total</h2>'+
+ '<p>'+joint.pairs.join(' · ')+'<br>De '+joint.start+' até '+joint.stamp+' (MT5). Cada linha testa uma estratégia com uma única posição entre os pares. O filtro de par afeta apenas as bancas individuais abaixo.</p>'+
+ table(['Estratégia','Fechadas','Acertos','Realizado','Saldo','Queda máx.','Posição aberta','Por risco ou margem','Já em posição'],rows.map(r=>['<button>'+r.profile+'</button>',r.count,r.count?(100*r.wins/r.count).toFixed(1)+'%':'—',val(r.profit),money(r.balance),r.drawdown.toFixed(2)+'%',open(r),r.rejected,r.conflicts]))+
+ '<p><b>'+active.profile+' · últimas saídas da banca única</b></p>'+
+ table(['Par','Entrada','Saída','Unidades','Risco inicial','Resultado','Saldo'],active.ledger.slice(-20).reverse().map(t=>[t.symbol,date(t.entry),date(t.exit),t.units,money(t.risk_brl),val(t.pnl),money(t.balance)]))+
+ '<small>Risco inicial planejado de 1% do saldo. Em empate, prioridade por ordem alfabética. Custos estimados. Valores em aberto separados do saldo. Os testes usam o mínimo e incremento selecionados.</small>';
+ box.querySelectorAll('button').forEach(btn=>{if(btn.textContent===active.profile)btn.closest('tr').className='active';btn.onclick=()=>{el('profile').value=btn.textContent;render()}})
+}
+
 function render(){
  const item=data[el('pair').value],out=el('report');if(!item)return;
  const choice=el('profile'),old=choice.value;
@@ -120,7 +135,7 @@ function render(){
    choice.value=profiles.includes(old)?old:'H1'
   }
  }
- tiles();el('refusals').hidden=true;el('lab').hidden=true;
+ portfolio();tiles();el('refusals').hidden=true;el('lab').hidden=true;
  el('state').textContent=[item.status,item.vela&&'Última M5 '+item.vela,item.inicio&&'Início '+item.inicio,item.checked&&'Consulta '+new Date(item.checked*1000).toLocaleTimeString('pt-BR'),snapshot?'Swap de compra −8,207 e venda +4,327 pontos':item.swap?'Swap em pontos '+item.swap.join(' / '):'Swap não informado, assumido zero'].filter(Boolean).join('  •  ');
  if(!item.accounts){el('market').hidden=true;out.innerHTML='';return}
  const rows=item.accounts.filter(r=>r.inicial==el('capital').value&&r.passo==el('step').value),a=rows.find(r=>r.perfil==el('profile').value),t=a.trades,b=a.inicial,net=a.realizado-b;
@@ -205,9 +220,10 @@ if(!snapshot){setInterval(updatePrices,1000);setInterval(readTicks,2000);readTic
 
 async function refresh(){
  try{let raw=snapshot?JSON.stringify(snapshot):await (await fetch('/dados',{signal:AbortSignal.timeout(6000)})).text();
+ if(!snapshot){joint=await (await fetch('/banca',{signal:AbortSignal.timeout(6000)})).json()}
  activeData=true; if(raw!==previous){data=JSON.parse(raw);if(!el('pair').length)Object.keys(data).forEach(k=>el('pair').add(new Option(k,k)));render();previous=raw}
  el('warn').textContent=Object.entries(data).filter(([k,o])=>o.status.startsWith('Pausa')||Date.now()/1000-o.checked>240).map(([k])=>k+' em pausa ou sem consulta recente').join(' · ')
- }catch(e){activeData=false;el('warn').textContent='Sem atualização. Verifique o terminal. Dados anteriores podem estar desatualizados.'}
+ }catch(e){activeData=false;joint=null;el('joint').textContent='Dados da banca indisponíveis';previous='';el('warn').textContent='Sem atualização. Verifique o terminal. Dados anteriores podem estar desatualizados.'}
 }
 document.querySelectorAll('select').forEach(s=>s.onchange=render);window.onresize=plot;refresh();if(!snapshot)setInterval(refresh,10000);
 </script></html>

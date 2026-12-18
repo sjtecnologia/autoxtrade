@@ -1,5 +1,6 @@
 """Request only M5 history for supported USD pairs from the local demo DWX server."""
 import argparse
+import fcntl
 from datetime import datetime, timezone, timedelta
 import json
 import os
@@ -14,11 +15,22 @@ SYMBOLS = ("EURUSD", "EURUSD.sd", "EURUSD.x")
 
 
 def request(folder, login, start, end, symbol="EURUSD"):
+    # Serialize the single DWX history response slot across both processes.
+    with (folder/"Autoxtrade.history.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return read_history(folder,login,start,end,symbol)
+
+
+def read_history(folder,login,start,end,symbol):
     if symbol not in SYMBOLS + USD_PAIRS:
         raise ValueError("Símbolo desconhecido")
     orders = json.loads((folder / "DWX_Orders.txt").read_bytes())
     if str(orders["account_info"]["number"]) != login:
         raise RuntimeError("Confira o número da demo no MT5.")
+    for _ in range(20):
+        if not any(folder.glob("DWX_Commands_*.txt")):
+            break
+        time.sleep(.1)
     if any(folder.glob("DWX_Commands_*.txt")):
         raise RuntimeError("Pedido DWX pendente. Aguarde e tente novamente.")
     key = f"{symbol}_M5"
@@ -38,6 +50,8 @@ def request(folder, login, start, end, symbol="EURUSD"):
                 continue
             rows = json.loads(source.read_bytes())[key]
             if rows and min(rows) >= start.strftime("%Y.%m.%d") and max(rows) <= end.strftime("%Y.%m.%d %H:%M"):
+                if str(json.loads((folder/"DWX_Orders.txt").read_bytes())["account_info"]["number"])!=login:
+                    raise RuntimeError("Conta alterada durante a leitura")
                 return rows
         except (OSError, ValueError, KeyError):
             continue

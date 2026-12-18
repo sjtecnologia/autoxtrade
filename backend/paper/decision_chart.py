@@ -16,7 +16,7 @@ def execution_bars(frame):
 
 
 def decision_bars(data, entries, start, trend=None):
-    visible = data.tail(180).copy()
+    visible = data.tail(max(180, int((data.index >= start).sum()))).copy()
     visible["strength"] = (data.ADX_14 >= 23) & (data.ADX_14.diff() > 0)
     visible["expanding"] = (data.bb_width > data.bb_width_ma * 1.05) & (data.bb_width.diff() > 0)
     columns = FIELDS + ["strength", "expanding", "didi_buy_signal", "didi_sell_signal"]

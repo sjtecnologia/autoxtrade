@@ -220,7 +220,7 @@ def account(paths, initial, step, costs, *, audit=None):
                 sem_maior_ganho=balance-best, queda_realizada_pct=drawdown), ledger
 
 
-def compare(frame, symbol, costs, start, *, next_open=None, chart=None, schedule=None):
+def compare(frame, symbol, costs, start, *, next_open=None, chart=None, schedule=None, pool=None):
     frames = {m: indicators(frame, m) for m in (15, 30, 60)}
     if chart is not None:
         from paper.decision_chart import execution_bars
@@ -249,9 +249,12 @@ def compare(frame, symbol, costs, start, *, next_open=None, chart=None, schedule
         if minutes == 30:
             dynamic = list(candidates(frame, (eligible, exits), "M30", costs, info))
             for profile in VARIANTS + (CALENDAR if schedule is not None else ()):
-                pool = dynamic if profile in ("M30_ATR", "M30_Completa") else experiments["M30"]
-                experiments[profile] = [p for p in pool if allowed(profile, info[p["entrada"]], p["lado"])]
+                source_paths = dynamic if profile in ("M30_ATR", "M30_Completa") else experiments["M30"]
+                experiments[profile] = [p for p in source_paths if allowed(profile, info[p["entrada"]], p["lado"])]
         for profile, paths in experiments.items():
+            if pool is not None:
+                from paper.portfolio import convert
+                pool[profile] = convert(symbol, paths)
             for initial in (100, 200, 500, 1000):
                 for step in (1000, 100, 10):
                     key = dict(simbolo=symbol, perfil=profile, inicial=initial, passo=step,

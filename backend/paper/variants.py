@@ -1,6 +1,6 @@
 """Experimental paper profiles. All timestamps are broker wall time."""
 from bisect import bisect_left
-from datetime import timedelta
+from datetime import datetime, timedelta
 import pandas as pd
 
 VARIANTS = ("M30_SR", "M30_Tendencia", "M30_ATR", "M30_Completa")
@@ -19,7 +19,7 @@ class Schedule:
                 stamp, *events = line.split("|")
                 if not events or events.pop() != "OK":
                     continue
-                recorded = pd.to_datetime(stamp, format="%Y.%m.%d %H:%M:%S")
+                recorded = datetime.strptime(stamp, "%Y.%m.%d %H:%M:%S")
                 if pd.isna(recorded) or (self.times and recorded <= self.times[-1]):
                     continue
                 relevant = []
@@ -27,7 +27,7 @@ class Schedule:
                     code, mode, when = event.split(",")
                     if code not in {"USD", "EUR", "GBP", "AUD", "NZD"} or mode not in ("T", "D"):
                         raise ValueError()
-                    date = pd.to_datetime(when, format="%Y.%m.%d %H:%M")
+                    date = datetime.strptime(when, "%Y.%m.%d %H:%M")
                     if pd.isna(date):
                         raise ValueError()
                     if code in pair:

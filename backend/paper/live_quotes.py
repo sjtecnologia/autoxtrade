@@ -1,5 +1,6 @@
 """DWX market data only. Quotes never feed the paper execution model."""
 import json
+import fcntl
 import os
 import re
 import secrets
@@ -15,6 +16,12 @@ def active(folder, login):
 
 
 def subscribe(folder, login, symbols):
+    with (folder/"Autoxtrade.history.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return send_subscription(folder, login, symbols)
+
+
+def send_subscription(folder, login, symbols):
     if not active(folder, login) or any(folder.glob("DWX_Commands_*.txt")):
         return False
     source = folder / "DWX_Market_Data.txt"

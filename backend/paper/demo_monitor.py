@@ -20,6 +20,7 @@ from paper.eurusd_lab import load_m5
 from paper.live_quotes import quotes, subscribe
 from paper.small_account import Costs, compare
 from paper.variants import Schedule
+from paper.portfolio import shared
 
 PAGE = Path(__file__).with_name("demo_monitor.html")
 ARCHIVE = Path.home() / "Desktop" / "Autoxtrade-M5" / "Monitor"
@@ -135,15 +136,20 @@ def update(root, symbol, login, folder, swaps, last):
     if not 0 < price < 100:
         raise ValueError("Abertura inválida")
     costs = Costs(long_points=swaps[0], short_points=swaps[1])
-    chart = {}
+    chart, pool = {}, {}
     schedule = Schedule(folder / f"AutoxAgenda_{login}.txt", symbol)
     summary, ledger = compare(frame, symbol, costs, begin, next_open=(current, price),
-                              chart=chart, schedule=schedule)
+                              chart=chart, schedule=schedule, pool=pool)
+    decisions = {period:[bar for bar in bars if bar["ready"]]
+                 for period,bars in chart.items() if period!="5"}
+    save(root / f"{symbol}.decisoes.json", json.dumps(dict(decisions=decisions, candidates=pool),
+                                                     allow_nan=False).encode())
+    chart = {period: bars[-180:] for period,bars in chart.items()}
     if not begin_file.exists():
         save(begin_file, str(begin).encode())
     save(path, json.dumps({key: merged}).encode())
     return dict(status="Atualizado", checked=time.time(), vela=latest, inicio=str(begin)[:16],
-                price=price, chart=chart, news=schedule.status(current), accounts=accounts(summary, ledger, True))
+                price=price, chart=chart, pool=pool, news=schedule.status(current), accounts=accounts(summary, ledger, True))
 
 
 def serve(state, port, folder=DWX, login=None):
@@ -163,8 +169,11 @@ def serve(state, port, folder=DWX, login=None):
             elif self.path == "/quotes":
                 payload = json.dumps(quotes(folder, login, state.keys()), allow_nan=False).encode()
                 mime = "application/json"
+            elif self.path == "/banca":
+                payload = json.dumps(shared(state.copy()), allow_nan=False).encode()
+                mime = "application/json"
             elif self.path == "/dados":
-                payload, mime = json.dumps(state.copy(), allow_nan=False).encode(), "application/json"
+                payload, mime = json.dumps({k:{i:x for i,x in v.items() if i!="pool"} for k,v in state.copy().items()}, allow_nan=False).encode(), "application/json"
             elif self.path == "/diario.csv":
                 payload, mime = daily_csv(state.copy()), "text/csv; charset=utf-8"
             else:
@@ -189,6 +198,7 @@ def main():
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--symbols", choices=USD_PAIRS, nargs="+", default=USD_PAIRS)
     parser.add_argument("--swaps", type=Path)
+    parser.add_argument("--background", action="store_true")
     args = parser.parse_args()
     if not args.demo.isdecimal():
         parser.error("Informe o login numérico da demo")
@@ -198,7 +208,11 @@ def main():
     root = ARCHIVE / args.demo
     root.mkdir(parents=True, exist_ok=True)
     lock = (root / "monitor.lock").open("a")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("Monitor já iniciado ou coleta anual em curso. Confira http://127.0.0.1:"+str(args.port))
+        return
     state = {symbol: {"status": "Buscando velas M5"} for symbol in args.symbols}
     snapshot = root / "painel.json"
     if snapshot.exists():
@@ -212,11 +226,15 @@ def main():
     server = serve(state, args.port, args.folder, args.demo)
     url = f"http://127.0.0.1:{server.server_port}"
     print(url, flush=True)
-    webbrowser.open(url)
+    if not args.background:
+        webbrowser.open(url)
     subscribed = False
+    retry_at = 0
+    activity = {}
     try:
         while True:
-            if not subscribed:
+            if time.monotonic() >= retry_at and (not subscribed or not set(state).issubset(quotes(args.folder, args.demo, state))):
+                retry_at = time.monotonic()+600
                 try:
                     subscribed = subscribe(args.folder, args.demo, args.symbols)
                 except (OSError, ValueError, KeyError, TypeError) as error:
@@ -227,14 +245,24 @@ def main():
                             break
                         time.sleep(0.1)
             for symbol in state:
+                save(root / "heartbeat", str(time.time()).encode())
                 try:
                     item = update(root, symbol, args.demo, args.folder, swaps.get(symbol, (0, 0)), state[symbol])
+                    if symbol not in activity or activity[symbol][0] != item["vela"]:
+                        activity[symbol] = (item["vela"], time.time())
+                    if time.time()-activity[symbol][1] > 900:
+                        item["status"] = "Pausa · M5 sem avanço há 15 min, confira sessão e conexão"
                     state[symbol] = {**item, "swap": swaps.get(symbol)}
-                    save(root / "diario.csv", daily_csv(state))
-                    save(root / "painel.json", json.dumps(state, allow_nan=False).encode())
+
                 except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
                     state[symbol] = {**state[symbol], "status": "Pausa · " + str(error)}
                     print(symbol, error, flush=True)
+            save(root / "diario.csv", daily_csv(state))
+            save(root / "painel.json", json.dumps(state, allow_nan=False).encode())
+            joint=shared(state)
+            if joint.get("rows"):
+                save(root / "banca.json", json.dumps(joint, allow_nan=False).encode())
+            save(root / "saude.json", json.dumps({k:[v["status"],v.get("news"),v.get("vela")] for k,v in state.items()}).encode())
             time.sleep(45)
     except KeyboardInterrupt:
         server.shutdown()

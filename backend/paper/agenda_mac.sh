@@ -5,8 +5,9 @@ experts="$HOME/Library/Application Support/net.metaquotes.wine.metatrader5/drive
 test -d "$experts" || { echo "Pasta Experts do MT5 não localizada"; exit 1; }
 file="$experts/AutoxAgenda.mq5"
 if [ -e "$file" ] && ! cmp -s mt5/AutoxAgenda.mq5 "$file"; then
-    echo "Já existe outra versão de AutoxAgenda.mq5. Arquivo preservado."
-    exit 1
+    backup="$(mktemp "$experts/AutoxAgenda-anterior.XXXXXX")"
+    cp "$file" "$backup"
+    echo "Versão anterior copiada para $backup"
 fi
-cp -n mt5/AutoxAgenda.mq5 "$file"
+cp mt5/AutoxAgenda.mq5 "$file"
 open -R "$file"
