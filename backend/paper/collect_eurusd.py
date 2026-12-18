@@ -118,7 +118,10 @@ def main():
     parser.add_argument("--symbol", choices=sorted(set(SYMBOLS + USD_PAIRS)), default="EURUSD")
     parser.add_argument("--forward", action="store_true",
                         help="Acrescenta dados até o último dia UTC completo para teste posterior")
+    parser.add_argument("--years", type=int, choices=(1,3,4,5), default=1)
     args = parser.parse_args()
+    if args.forward and args.years != 1:
+        parser.error("Use uma janela fixa ou --forward")
     key = f"{args.symbol}_M5"
     if not (args.folder / "DWX_Orders.txt").is_file():
         parser.error("Abra o MT5 com DWX_Server_MT5 na demo.")
@@ -131,8 +134,9 @@ def main():
         with tempfile.NamedTemporaryFile(dir=archive, prefix="anterior-", delete=False) as backup:
             backup.write(source.read_bytes())
     # Encode server wall times directly, as expected by MQL CopyRates.
-    bounds = [datetime(2025, 12, 1, tzinfo=timezone.utc)]
-    bounds.extend(datetime(2026, month, 1, tzinfo=timezone.utc) for month in range(1, 13))
+    bounds = [datetime(2026-args.years, 12, 1, tzinfo=timezone.utc)]
+    for _ in range(12*args.years):
+        bounds.append((bounds[-1]+timedelta(days=32)).replace(day=1))
     if args.forward:
         cutoff = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         while bounds[-1] < cutoff:
@@ -162,6 +166,8 @@ def main():
         print(args.symbol, "· faltam", ", ".join(missing), "· meses completos preservados.")
         raise SystemExit(3)
     suffix = "continuo" if args.forward else "anual"
+    if args.years > 1:
+        suffix = f"{args.years}anos"
     output = archive / f"{key}_{suffix}.txt"
     with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
         tmp.write(json.dumps({key: merged}).encode())

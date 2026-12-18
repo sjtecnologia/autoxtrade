@@ -36,18 +36,18 @@ def setups(data):
 
 
 class Market:
-    def __init__(self, frame, symbol, costs):
+    def __init__(self, frame, symbol, costs, split=SPLIT):
         self.frame, self.symbol, self.costs = frame, symbol, costs
         self.open, self.high, self.low, self.close = frame[["open","high","low","close"]].to_numpy().T
         self.ask = np.array([spread(h,costs.extra_pips) for h in frame.index.hour])
         self.positions = {t:i for i,t in enumerate(frame.index)}
-        self.split = frame.index.searchsorted(SPLIT)
+        self.split = frame.index.searchsorted(split)
 
     def path(self, stamp, sign, stop, ratio):
         i=self.positions.get(stamp)
         if i is None:
             return None
-        end=self.split if stamp<SPLIT else len(self.frame)
+        end=self.split if i<self.split else len(self.frame)
         slip=self.costs.slip_pips*PIP
         entry=self.open[i]+sign*slip+(self.ask[i] if sign==1 else 0)
         risk=sign*(entry-stop)
