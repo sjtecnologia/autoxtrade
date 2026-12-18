@@ -40,3 +40,9 @@ As quatro séries são reunidas em uma banca. Os períodos de dezembro de 2025 a
 - Rompimento e retração usam stop a 1,5 ATR do fechamento. Os alvos são 1,5, 2 e 3 vezes a distância entre entrada e stop.
 - Exige períodos completos e preço de abertura M5 no instante seguinte. Em vela ambígua prevalece o stop. Usa câmbio de R$ 5, margem de 1 para 500, comissão zero, 0,1 pip de deslizamento por lado e spread de 1,3 a 3 pips, mais 0,5 pip no ensaio adicional.
 - Os arquivos de cobertura contam intervalos acima de cinco minutos, incluindo pausas de negociação. Conferir antes de interpretar resultados. A queda máxima considera os saldos realizados.
+
+## Migração de um processo manual e retomada anual
+
+Use `bash backend/paper/start_mac.sh NUMERO --replace-manual` para trocar a instância manual pelo supervisor. O instalador confere o usuário, o comando, a conta, o arquivo de bloqueio e o processo que escuta na porta 8766. Antes de interromper o processo com SIGINT, copia os arquivos de dados para a pasta backup-monitor-* e repete a verificação. Se a identificação falhar, encerre somente o monitor manual com Control + C. Não remova o arquivo de bloqueio.
+
+Se o pedido mensal falhar, o coletor tenta intervalos menores. Meses pendentes são informados e os demais continuam sendo salvos. Repita o comando anual para retomar os meses que faltaram. Uma conta diferente ou um comando DWX pendente interrompe a tentativa. O coletor não apaga comandos do MT5.

@@ -8,4 +8,4 @@ if [ "${2:-}" = "--remove" ]; then
   exit
 fi
 .venv-tools/bin/uv run --no-project --python 3.12 --with 'pandas==2.3.3' --with 'pandas-ta==0.4.71b0' python -c 'import paper.demo_monitor'
-python3 -m paper.mac_service "$login"
+python3 -m paper.mac_service "$@"

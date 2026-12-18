@@ -14,6 +14,10 @@ USD_PAIRS = ("EURUSD.sd", "GBPUSD.sd", "AUDUSD.sd", "NZDUSD.sd")
 SYMBOLS = ("EURUSD", "EURUSD.sd", "EURUSD.x")
 
 
+class HistoryUnavailable(RuntimeError):
+    pass
+
+
 def request(folder, login, start, end, symbol="EURUSD"):
     # Serialize the single DWX history response slot across both processes.
     with (folder/"Autoxtrade.history.lock").open("a") as lock:
@@ -43,19 +47,68 @@ def read_history(folder,login,start,end,symbol):
         tmp.write(command.encode("ascii"))
         tmp.flush()
         os.link(tmp.name, slot)
+    cause = "nenhuma resposta nova"
     for _ in range(120):
         time.sleep(0.5)
         try:
             if slot.exists() or source.stat().st_mtime_ns == previous:
                 continue
-            rows = json.loads(source.read_bytes())[key]
+            reply = json.loads(source.read_bytes())
+            if key not in reply:
+                cause = "resposta de outro par ou período gráfico"
+                continue
+            rows = reply[key]
+            if not isinstance(rows, dict) or not rows:
+                cause = "resposta vazia"
+                continue
+            cause = f"intervalo recebido de {min(rows)} a {max(rows)}"
             if rows and min(rows) >= start.strftime("%Y.%m.%d") and max(rows) <= end.strftime("%Y.%m.%d %H:%M"):
                 if str(json.loads((folder/"DWX_Orders.txt").read_bytes())["account_info"]["number"])!=login:
                     raise RuntimeError("Conta alterada durante a leitura")
                 return rows
         except (OSError, ValueError, KeyError):
             continue
-    raise RuntimeError(f"Sem histórico de {start:%Y-%m}. Confira DWX, Experts e o limite de barras do MT5.")
+    if slot.exists():
+        raise RuntimeError("MT5 não recolheu o pedido. Confira a aba Experts e o DWX. Pedido preservado.")
+    raise HistoryUnavailable(f"{symbol} de {start:%Y-%m-%d} a {end:%Y-%m-%d} · {cause}")
+
+
+def month(folder, login, start, end, symbol):
+    """Request one full month, then retry using smaller date intervals."""
+    def collect(left, right):
+        data = request(folder, login, left, right, symbol)
+        lo, hi = (x.strftime("%Y.%m.%d %H:%M") for x in (left, right))
+        return {k:v for k,v in data.items() if lo <= k < hi}
+
+    try:
+        rows = collect(start, end)
+        if len(rows) >= 4500:
+            return rows
+        print(f"{symbol} {start:%Y-%m} · somente {len(rows)} velas", flush=True)
+    except HistoryUnavailable as error:
+        print(error, flush=True)
+    print("Repetindo o mês em blocos menores", flush=True)
+    rows = {}
+    # Seven-day intervals, with the remainder included in the final block.
+    left = start
+    while left < end:
+        right = left + timedelta(days=7) if (end-left).days >= 14 else end
+        for attempt in range(2):
+            try:
+                block = collect(left, right)
+                if not block:
+                    raise HistoryUnavailable("Bloco sem velas")
+                break
+            except HistoryUnavailable:
+                if attempt:
+                    raise
+                time.sleep(2)
+        rows.update(block)
+        print(f"  {left:%d/%m} até {right:%d/%m} · {len(block)} velas", flush=True)
+        left = right
+    if len(rows) < 4500:
+        raise HistoryUnavailable(f"{symbol} {start:%Y-%m} · {len(rows)} velas após novas tentativas")
+    return rows
 
 
 def main():
@@ -86,20 +139,28 @@ def main():
             following = (bounds[-1] + timedelta(days=32)).replace(day=1)
             bounds.append(min(following, cutoff))
     merged = {}
+    missing = []
     for start, end in zip(bounds, bounds[1:]):
         partial = end.day != 1
         path = archive / (f"{start:%Y-%m}-ate-{end:%d}.json" if partial else f"{start:%Y-%m}.json")
         if path.exists():
             rows = json.loads(path.read_bytes())[key]
         else:
-            rows = request(args.folder, args.demo, start, end, args.symbol)
-            if not partial and len(rows) < 4500:
-                raise RuntimeError(f"{start:%Y-%m}: histórico incompleto. Confira o limite de barras do MT5.")
+            try:
+                fetch = request if partial else month
+                rows = fetch(args.folder, args.demo, start, end, args.symbol)
+            except HistoryUnavailable as error:
+                missing.append(start.strftime("%Y-%m"))
+                print("Mês pendente ·", error, flush=True)
+                continue
             with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
                 tmp.write(json.dumps({key: rows}).encode())
             os.replace(tmp.name, path)
         merged.update(rows)
         print(start.strftime("%Y-%m"), len(rows), flush=True)
+    if missing:
+        print(args.symbol, "· faltam", ", ".join(missing), "· meses completos preservados.")
+        raise SystemExit(3)
     suffix = "continuo" if args.forward else "anual"
     output = archive / f"{key}_{suffix}.txt"
     with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
