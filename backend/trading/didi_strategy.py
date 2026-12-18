@@ -369,8 +369,8 @@ def _build_indicator_frame(df: pd.DataFrame) -> pd.DataFrame | None:
     spread = (frame[["ma3", "ma8", "ma20"]].max(axis=1) - frame[["ma3", "ma8", "ma20"]].min(axis=1)).abs()
     spread_pct = spread / frame["close"].replace(0, pd.NA)
     frame["agulhada_base"] = spread_pct <= 0.0015
-    frame["agulhada_buy"] = frame["agulhada_base"].shift(1).fillna(False) & (frame["ma3"] > frame["ma8"]) & (frame["ma8"] > frame["ma20"])
-    frame["agulhada_sell"] = frame["agulhada_base"].shift(1).fillna(False) & (frame["ma3"] < frame["ma8"]) & (frame["ma8"] < frame["ma20"])
+    frame["agulhada_buy"] = frame["agulhada_base"].shift(1, fill_value=False) & (frame["ma3"] > frame["ma8"]) & (frame["ma8"] > frame["ma20"])
+    frame["agulhada_sell"] = frame["agulhada_base"].shift(1, fill_value=False) & (frame["ma3"] < frame["ma8"]) & (frame["ma8"] < frame["ma20"])
 
     frame["didi_buy_signal"] = frame["agulhada_buy"] | frame["alert_buy"] | frame["confirm_buy"]
     frame["didi_sell_signal"] = frame["agulhada_sell"] | frame["alert_sell"] | frame["confirm_sell"]

@@ -1,0 +1,39 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoXTrade · Banca compartilhada</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#163047;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}header{background:#10293d;color:white;padding:18px 5%;letter-spacing:1px}header span{color:#79dfcc;font-size:12px}main{max-width:1100px;margin:auto;padding:2vw}section,article{background:white;border:1px solid #d6e1e5;border-radius:14px;padding:18px;margin:12px 0;overflow:auto}h1,h2,p{margin:6px 0 12px}h2{font-size:18px}small,label,p{color:#496276}select{display:block;font:inherit;color:#173950;padding:8px;border:1px solid #b3c4cd;background:white;border-radius:7px}nav,#cards{display:flex;gap:12px;flex-wrap:wrap}article{flex:1;min-width:142px;margin-bottom:0}strong{font-size:22px;display:block}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{text-align:right;border-bottom:1px solid #e6edef;padding:9px}td:first-child,th:first-child{text-align:left}th{font-size:13px}tr.active{background:#def6ef}svg{width:100%;min-width:520px}#alert{background:#fff2cd;padding:10px;border-radius:8px;margin-top:14px}summary{cursor:pointer;font-weight:600} @media(max-width:600px){h1{font-size:23px}main{padding:12px}section{padding:12px}strong{font-size:18px}}
+</style>
+<header><b>AutoXTrade</b>　<span>SIMULAÇÃO · SEM ORDENS</span></header>
+<main><h1>Banca compartilhada</h1><p id="period"></p>
+<nav><label>Banca<select id="b"><option>200</option><option>100</option></select></label>
+<label>Volume mínimo<select id="v"><option value="MT5">Contrato MT5</option><option value="100">100 · hipótese</option><option value="10">10 · hipótese</option></select></label>
+<label>Risco por entrada<select id="r"><option value="0.5">0,5%</option><option value="0.25">0,25%</option><option value="1">1%</option></select></label>
+<label>Spread adicional<select id="e"><option value="0">Sem adicional</option><option value="0.5">+0,5 pip</option></select></label></nav>
+<div id="alert"></div><div id="cards"></div>
+<section><h2>Saldo realizado em reais</h2><div id="plot"></div><p id="counts"></p></section>
+<section><h2>Comparação por risco</h2><div id="compare"></div></section>
+<section><h2>Monte Carlo · 5.000 trajetórias</h2><p id="mc"></p>
+<small>Meses sorteados com reposição pelo mesmo prazo, incluindo meses sem operações. Os retornos percentuais são compostos sem recalcular lotes. A perda de metade da banca é observada no fim de cada mês. Uma frequência zero não garante segurança.</small></section>
+<section><details open><summary>Resultados mensais</summary><div id="monthly"></div></details></section>
+<section><h2>Condições da demo</h2><div id="costs"></div>
+<p>Spread em pips e swaps em pontos capturados no MT5 e aplicados ao histórico inteiro. Spread mínimo por horário de 1,3 a 3 pips. Câmbio fixo de R$ 5 por dólar, comissão zero e deslizamento de 0,1 pip por lado.</p>
+<small>Uma posição por vez. DiDi M30 com alvo 3R, DiDi H1 com 2R e Retração H4 com 3R. Novas entradas limitadas pelo saldo realizado no dia (2%) e na semana (4%). Gaps e custos podem ultrapassar esses limites. A queda considera operações encerradas. Estudo exploratório com períodos já usados para selecionar estratégias.</small></section></main>
+<script>
+const data=__DATA__, $=id=>document.getElementById(id), num=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), money=n=>'R$ '+num(n), pct=n=>num(n)+'%';
+function table(id,heads,rows,active=-1){$(id).innerHTML='<table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map((row,i)=>'<tr class="'+(i===active?'active':'')+'">'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function draw(){
+const group=data.rows.filter(x=>x.banca==$('b').value&&x.minimo==$('v').value&&x.extra==$('e').value).sort((a,b)=>a.risco_pct-b.risco_pct), x=group.find(t=>t.risco_pct==$('r').value), m=data.months.filter(t=>t.id===x.id);
+$('period').textContent=m[0].mes+' a '+m.at(-1).mes+' · 4 pares · 3 estratégias · saldo reinvestido';
+$('alert').textContent=(x.minimo==='MT5'?'':'Volume hipotético. ')+(!x.operacoes?'Sem operações. O saldo inalterado não mede a segurança.':x.operacoes<30?'Amostra pequena. Interprete as estimativas com cautela.':'');
+$('alert').hidden=!$('alert').textContent;
+$('cards').innerHTML=[['Saldo final',money(x.saldo)],['Resultado',money(x.saldo-x.banca)],['Queda máxima',pct(x.queda_pct)],['Operações',x.operacoes]].map(([a,b])=>'<article>'+a+'<strong>'+b+'</strong></article>').join('');
+let a=[x.banca,...m.map(z=>z.saldo)],lo=Math.min(...a)-1,hi=Math.max(...a)+1,Y=n=>20+180*(hi-n)/(hi-lo),X=i=>95+780*i/m.length;
+$('plot').innerHTML='<svg viewBox="0 0 900 240" role="img" aria-label="Evolução do saldo mensal">'+[hi,(hi+lo)/2,lo].map(n=>'<path stroke="#dbe5eb" d="M95 '+Y(n)+'H875"/><text y="'+(Y(n)+5)+'" fill="#496276">'+num(n)+'</text>').join('')+'<path stroke="#8794b2" stroke-dasharray="5 5" d="M95 '+Y(x.banca)+'H875"/><polyline fill="none" stroke="#007969" stroke-width="3" points="'+a.map((n,i)=>X(i)+','+Y(n)).join(' ')+'"/>'+m.map((z,i)=>'<circle fill="#007969" cx="'+X(i+1)+'" cy="'+Y(z.saldo)+'" r="3"><title>'+z.mes+' · '+money(z.saldo)+'</title></circle>'+((i+1)%12===0?'<text text-anchor="end" x="'+X(i+1)+'" y="231">'+z.mes+'</text>':'')).join('')+'</svg>';
+$('counts').textContent=x.ganhos+' positivas · '+x.recusas+' recusas por tamanho ou margem · '+x.pausas+' bloqueios por perda · '+x.conflitos+' sinais com posição ocupada';
+table('compare',['Risco','Operações','Saldo','Queda','MC · perda final'],group.map(z=>[pct(z.risco_pct),z.operacoes,money(z.saldo),pct(z.queda_pct),z.perda_pct==null?'—':pct(z.perda_pct)]),group.indexOf(x));
+$('mc').textContent=!x.operacoes?'Sem amostra para estimar risco.':'Saldo final mediano de '+money(x.mediana)+'. Entre os percentis 5 e 95, os saldos vão de '+money(x.p5)+' a '+money(x.p95)+'. '+pct(x.perda_pct)+' terminaram com prejuízo e '+pct(x.metade_pct)+' chegaram a perder metade da banca ou mais. Saldo zerado em '+pct(x.zero_pct)+' das trajetórias, sem modelar liquidação por margem.';
+table('monthly',['Mês','Resultado','Retorno','Saldo'],m.map((z,i)=>[z.mes,money(z.saldo-a[i]),pct(z.retorno_pct),money(z.saldo)]).reverse())
+}
+table('costs',['Par','Mínimo','Passo','Spread','Compra','Venda','Velas'],data.coverage.map(z=>[z.par,z.minimo,z.passo,num(z.spread_pips),num(z.compra),num(z.venda),z.velas]));
+document.querySelectorAll('select').forEach(s=>s.onchange=draw);draw()
+</script></html>
