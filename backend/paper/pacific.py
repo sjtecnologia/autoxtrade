@@ -93,14 +93,18 @@ def trade(q,item,mode,target,extra,end,*,friction=True):
     else:
         op,lo,hi,close = (-x[a]-width for x in (q.o,q.h,q.l,q.close))
     stop = entry-risk
-    if mode=="Progressivo":
+    if mode=="Movel":
+        # The current candle cannot tighten its own stop. Lock 0.25R after 1R.
+        best = np.r_[0.,np.maximum.accumulate(hi[:-1]-entry)]
+        stop = np.where(best>=risk,entry+np.maximum(.25*risk,best-1.5*risk),stop)
+    elif mode=="Progressivo":
         best = np.r_[0.,np.maximum.accumulate(hi[:-1]-entry)]
         stop = np.where(best>=2*risk,entry+risk,np.where(best>=risk,entry,stop))
     goal = entry+target*risk
     lost,won = lo<=stop,hi>=goal
     hit = lost|won
     j = int(hit.argmax()) if hit.any() else k-i
-    level = stop[j] if mode=="Progressivo" else stop
+    level = stop[j] if mode in ("Movel","Progressivo") else stop
     if op[j]<=level:
         reason,price = "stop",op[j]
     elif op[j]>=goal:
