@@ -8,13 +8,13 @@ from urllib.request import urlopen
 import numpy as np
 import pandas as pd
 
+from paper.markets_grid import grid
 from paper.elite import URL, benchmark
 from paper.expansion import FUTURE
 from paper.focus import PERIODS, START, END
 
 ASSETS = "XAUUSD XAGUSD NAS100 SP500 DJ30 BTCUSD ETHUSD EURUSD GBPUSD AUDUSD NZDUSD USDJPY USDCHF USDCAD".split()
 FX=5.
-BANKS=(100,200)
 RISK=.005
 
 
@@ -190,18 +190,17 @@ def evaluate(f,c,zone,rates,fee,periods=PERIODS):
                     p=m.path(i,int(side[i]),stress,right,fee)
                     if p is not None:
                         paths.append(p)
-                for bank in BANKS:
-                    params=dict(ativo=c.asset,simbolo=c.symbol,regra=rule,banca=bank,periodo=name,spread=stress)
-                    journal=[]
-                    stats=simulate(m,paths,bank,journal if name in ("Completo","Futuro") and stress==1 else None)
-                    log.extend(dict(**params,**row) for row in journal)
-                    results.append(dict(**params,**stats,cobertura=ok,selic=selic,
-                                        sinais=len(entries),filtrados=len(entries)-len(paths)))
+                params=dict(ativo=c.asset,simbolo=c.symbol,regra=rule,periodo=name,spread=stress)
+                rr,ll=grid(m,paths,params,ok,selic,len(entries))
+                results.extend(rr)
+                log.extend(ll)
     return results,log
 
 
 def summarize(df):
     keys=["ativo","simbolo","regra","banca"]
+    if "modelo" in df:
+        keys+=["modelo","risco_pct"]
     summary=[]
     for ident,g in df.groupby(keys):
         if len(g)!=6 or g.duplicated(["periodo","spread"]).any():
@@ -211,11 +210,32 @@ def summarize(df):
             pref=period+("_stress" if stress>1 else "")
             for field in ["retorno","queda","operacoes","selic","saldo","mediana","recusas","piso"]:
                 row[pref+"_"+field]=v[field]
+            if "p75" in v:
+                for field in ("p75","p90"):
+                    row[pref+"_"+field]=v[field]
+        for period in ("Desenvolvimento","Validação"):
+            window=g[g.periodo==period]
+            row[period+"_ok"]=bool(len(window)==2 and window.cobertura.all() and not window.pernoites.any())
         valid=g.cobertura.all() and not g.pernoites.any()
         passed=valid and g.operacoes.min()>=50 and g.queda.max()<=10 and g.selic.notna().all() and (g.retorno>g.selic).all()
         row.update(valido=bool(valid),passou=bool(passed))
         summary.append(row)
     return pd.DataFrame(summary)
+
+
+def ranking(summary):
+    groups=["modelo","risco_pct","banca"]
+    # Choose a rule per asset on development only. Re-evaluate on validation.
+    candidates=summary[summary.Desenvolvimento_ok & (summary.Desenvolvimento_operacoes>=50)
+        & (summary.Desenvolvimento_stress_operacoes>=50)
+        & (summary.Desenvolvimento_queda<=10)&(summary.Desenvolvimento_stress_queda<=10)].copy()
+    candidates["treino"]=candidates[["Desenvolvimento_retorno","Desenvolvimento_stress_retorno"]].min(axis=1)
+    winners=candidates.sort_values(["treino","regra"],ascending=[False,True]).drop_duplicates(groups+["ativo"]).copy()
+    winners["validacao_pior"]=winners[["Validação_retorno","Validação_stress_retorno"]].min(axis=1)
+    winners["excesso_selic_pp"]=winners.validacao_pior-winners.Validação_selic
+    enough=winners.Validação_ok&(winners.Validação_operacoes>=50)&(winners.Validação_stress_operacoes>=50)
+    winners["posicao"]=winners.validacao_pior.where(enough).groupby([winners[k] for k in groups]).rank(method="min",ascending=False)
+    return winners.sort_values(groups+["posicao","ativo"])
 
 
 def get_rates(out,cache,cut=END):
@@ -263,11 +283,20 @@ def run(src,out,zone,fee,cache=None):
             report.loc[mask,"status"]="Falha nos dados"
             print("Não processado",c.asset,str(e),flush=True)
     df=pd.DataFrame(rows)
+    report["exportador"]="V2" if "method" in contracts else "V1"
     summary=summarize(df[df.periodo!="Futuro"]) if rows else pd.DataFrame()
+    if rows:
+        ranks=ranking(summary)
+        ranks.to_csv(out/"ranking.csv",index=False,sep=";",decimal=",",encoding="utf-8-sig",float_format="%.8f")
+        summary=summary.merge(ranks[["ativo","regra","modelo","risco_pct","banca","posicao","validacao_pior","excesso_selic_pp"]],
+            on=["ativo","regra","modelo","risco_pct","banca"],how="left",validate="1:1")
+        capital=df[(df.banca==200)&(df.periodo=="Completo")][["ativo","regra","modelo","minimo","passo",
+                    "risco_pct","spread","sinais","filtrados","piso","mediana","p75","p90","cobertura"]]
+        capital.to_csv(out/"capital.csv",index=False,sep=";",decimal=",",encoding="utf-8-sig",float_format="%.8f")
     if rows and (df.periodo=="Futuro").any():
         df[df.periodo=="Futuro"].to_csv(out/"futuro.csv",index=False,sep=";",decimal=",",encoding="utf-8-sig")
     for name,table in [("cobertura",report),("contratos",contracts),("cenarios",df),
-                       ("resumo",summary),("diario",pd.DataFrame(log,columns=["ativo","simbolo","regra","banca","periodo","spread","entrada","vela_saida","lado","lotes","risco","motivo","ambigua","pnl","saldo"]))]:
+                       ("resumo",summary),("diario",pd.DataFrame(log,columns=["ativo","simbolo","regra","banca","modelo","risco_pct","periodo","spread","entrada","vela_saida","lado","lotes","risco","motivo","ambigua","pnl","saldo"]))]:
         table.to_csv(out/(name+".csv"),index=False,sep=";",decimal=",",encoding="utf-8-sig",float_format="%.8f")
     template=Path(__file__).with_suffix(".html").read_text()
     for k,v in (("DATA",summary),("STATUS",report)):

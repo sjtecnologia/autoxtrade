@@ -1,6 +1,6 @@
 // Demo only. Data export, no trade requests.
 #property strict
-#property version "1.00"
+#property version "2.00"
 #property script_show_inputs
 input string Overrides=""; // Ex.: NAS100=USTEC.sd,SP500=US500.sd
 string labels[]={"XAUUSD","XAGUSD","NAS100","SP500","DJ30","BTCUSD","ETHUSD","EURUSD","GBPUSD","AUDUSD","NZDUSD","USDJPY","USDCHF","USDCAD"};
@@ -52,6 +52,69 @@ string choose(int j){
    }
    return best;
 }
+// Estimate in account currency at several valid volumes. No order is sent.
+bool measure(string s,MqlTick &q,double vol,double step,double mx,double tick,
+             double &buy,double &sell,double &factor,double &marginProbe,
+             double &profitProbe,double &delta,string &why){
+   buy=0; sell=0; factor=0; marginProbe=0; profitProbe=0; delta=0;
+   int eb=0,es=0,ep=0,eq=0;
+   double volumes[4];
+   volumes[0]=vol;
+   volumes[1]=MathMax(1.0,vol);
+   volumes[2]=MathMax(10.0,vol);
+   volumes[3]=MathMax(100.0,vol);
+   for(int roundNo=0;roundNo<3 && !IsStopped();roundNo++){
+      if(!demo()) return false;
+      for(int k=0;k<4;k++){
+         double lots=NormalizeDouble(vol+MathFloor((MathMin(mx,volumes[k])-vol)/step+1e-8)*step,8);
+         if(lots<=0 || lots>mx+1e-8) continue;
+         if(marginProbe==0){
+            double b=0,a=0;
+            ResetLastError();
+            bool bok=OrderCalcMargin(ORDER_TYPE_BUY,s,lots,q.ask,b);
+            eb=GetLastError();
+            ResetLastError();
+            bool aok=OrderCalcMargin(ORDER_TYPE_SELL,s,lots,q.bid,a);
+            es=GetLastError();
+            if(bok && aok && MathMin(b,a)>0){
+               buy=b/lots;
+               sell=a/lots;
+               marginProbe=lots;
+            }
+         }
+         if(factor==0){
+            // A larger adverse move avoids zero or one-cent rounded P/L.
+            double ticks=MathMax(1.0,MathMin(10000.0,MathFloor(q.bid*0.01/tick)));
+            double move=ticks*tick;
+            if(q.ask<=move) continue;
+            double p1=0,p2=0;
+            ResetLastError();
+            bool ok1=OrderCalcProfit(ORDER_TYPE_BUY,s,lots,q.ask,q.ask-move,p1);
+            ep=GetLastError();
+            ResetLastError();
+            bool ok2=OrderCalcProfit(ORDER_TYPE_SELL,s,lots,q.bid,q.bid+move,p2);
+            eq=GetLastError();
+            if(ok1 && ok2 && MathMax(p1,p2)<=-0.50){
+               factor=MathMax(-p1,-p2)/move/lots;
+               profitProbe=lots;
+               delta=move;
+            }
+         }
+         if(marginProbe>0 && factor>0) return true;
+      }
+      Sleep(400);
+   }
+   // USD profit instruments only. Do not invent margin when it is missing.
+   if(factor==0 && SymbolInfoString(s,SYMBOL_CURRENCY_PROFIT)=="USD"){
+      double tv=SymbolInfoDouble(s,SYMBOL_TRADE_TICK_VALUE_LOSS);
+      if(tv>0) factor=tv/tick;
+   }
+   if(marginProbe>0 && factor>0) return true;
+   why=StringFormat("margem=%s compra=%d venda=%d valor=%s lucroCompra=%d lucroVenda=%d",
+          (marginProbe>0?"ok":"ausente"),eb,es,(factor>0?"ok":"ausente"),ep,eq);
+   return false;
+}
+
 string dump(int j,string s,int manifest){
    if(s=="" || !SymbolSelect(s,true)) return "nao localizado";
    if(SymbolInfoInteger(s,SYMBOL_TRADE_MODE)!=SYMBOL_TRADE_MODE_FULL ||
@@ -70,14 +133,14 @@ string dump(int j,string s,int manifest){
    double point=SymbolInfoDouble(s,SYMBOL_POINT),tick=SymbolInfoDouble(s,SYMBOL_TRADE_TICK_SIZE);
    double vol=SymbolInfoDouble(s,SYMBOL_VOLUME_MIN),step=SymbolInfoDouble(s,SYMBOL_VOLUME_STEP);
    double mx=SymbolInfoDouble(s,SYMBOL_VOLUME_MAX);
-   double buy,sell,p1,p2;
+   double buy,sell,factor,marginProbe,profitProbe,delta;
+   string why="calculo interrompido";
    if(vol<=0 || step<=0 || mx<vol || point<=0 || tick<=0 || !demo()) return "especificacao invalida";
-   if(!OrderCalcMargin(ORDER_TYPE_BUY,s,vol,q.ask,buy) || !OrderCalcMargin(ORDER_TYPE_SELL,s,vol,q.bid,sell) ||
-      !OrderCalcProfit(ORDER_TYPE_BUY,s,vol,q.ask,q.ask-tick,p1) ||
-      !OrderCalcProfit(ORDER_TYPE_SELL,s,vol,q.bid,q.bid+tick,p2) ||
-      MathMin(buy,sell)<=0 || MathMax(p1,p2)>=0) return "margem ou valor do tick indisponivel";
-   double factor=MathMax(-p1,-p2)/tick/vol;
+   if(!measure(s,q,vol,step,mx,tick,buy,sell,factor,marginProbe,profitProbe,delta,why)) return why;
    if(inverse) factor=SymbolInfoDouble(s,SYMBOL_TRADE_CONTRACT_SIZE);
+   if(factor<=0) return "tamanho de contrato invalido";
+   string method=inverse?"conversao":(profitProbe>0?"OrderCalcProfit":"tick_value_loss");
+   Print(s," margem por lote ",buy," / ",sell," fator ",factor," via ",method);
    int f=FileOpen(folder+labels[j]+".csv",FILE_WRITE|FILE_CSV|FILE_ANSI,';');
    if(f==INVALID_HANDLE) return "erro de arquivo";
    FileWrite(f,"time","open","high","low","close","spread");
@@ -113,18 +176,18 @@ string dump(int j,string s,int manifest){
    }
    FileClose(f);
    if(total==0) return "sem historico";
-   if(FileWrite(manifest,labels[j],s,total,point,tick,vol,step,mx,factor,(int)inverse,buy/vol,sell/vol,q.bid,
-      q.ask-q.bid,SymbolInfoInteger(s,SYMBOL_TRADE_STOPS_LEVEL)*point)==0) return "erro de manifesto";
+   if(FileWrite(manifest,labels[j],s,total,point,tick,vol,step,mx,factor,(int)inverse,buy,sell,q.bid,
+      q.ask-q.bid,SymbolInfoInteger(s,SYMBOL_TRADE_STOPS_LEVEL)*point,method,marginProbe,profitProbe,delta)==0) return "erro de manifesto";
    return "ok";
 }
 void OnStart(){
    login=AccountInfoInteger(ACCOUNT_LOGIN);
-   if(!demo()){Print("Use apenas demo em USD conectada.");return;}
+   if(!demo() || login!=1316651){Print("Use a demo 1316651 em USD conectada.");return;}
    folder="AutoxMulti\\"+IntegerToString(login)+"_"+IntegerToString((long)TimeLocal())+"_"+IntegerToString((long)GetTickCount())+"\\";
    int f=FileOpen(folder+"contracts.csv",FILE_WRITE|FILE_CSV|FILE_ANSI,';');
    int log=FileOpen(folder+"status.csv",FILE_WRITE|FILE_CSV|FILE_ANSI,';');
    if(f==INVALID_HANDLE || log==INVALID_HANDLE){Print("Erro ao criar pasta ",GetLastError());return;}
-   FileWrite(f,"asset","symbol","rows","point","tick","minimum","step","maximum","factor","inverse","buy","sell","reference","spread","stops");
+   FileWrite(f,"asset","symbol","rows","point","tick","minimum","step","maximum","factor","inverse","buy","sell","reference","spread","stops","method","margin_probe","profit_probe","delta");
    FileWrite(log,"asset","symbol","status");
    for(int j=0;j<ArraySize(labels) && !IsStopped() && demo();j++){
       string s=choose(j);
@@ -139,7 +202,7 @@ void OnStart(){
       if(endfile!=INVALID_HANDLE){
          FileWriteString(endfile,IntegerToString(login));
          FileClose(endfile);
-         Print("AutoxMultiMercado concluido ",folder);
+         Print("AutoxMultiMercado V2 concluido ",folder);
       }
    }
 }

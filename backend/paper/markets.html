@@ -3,16 +3,20 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#edf3f5;color:#152f41;font:15px/1.5 system-ui}header{background:#102d40;color:white;padding:20px 4%;font-weight:bold}header span{color:#87e7cd;letter-spacing:2px;font-size:12px}main{padding:2%;max-width:1300px;margin:auto}h1{font-size:clamp(21px,3vw,29px);margin:0}h2{font-size:18px;margin:0 0 6px}section,nav{padding:16px;border-radius:14px;background:white;margin:15px 0}nav,#stats{display:flex;flex-wrap:wrap;gap:16px}article{background:#12374c;color:white;padding:14px;flex:1;min-width:190px;border-radius:12px}article b{display:block;color:#8be3ce;font-size:22px}select{display:block;max-width:100%;padding:9px;font:inherit;background:#fff;border:1px solid #abbfc9;border-radius:7px}p,small{color:#466071;margin:4px 0 12px}.scroll{overflow:auto;max-height:60vh}table{width:100%;white-space:nowrap;border-spacing:0;text-align:right;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:10px;border-bottom:1px solid #e0e8ed}th{background:#e4f3f0;position:sticky;top:0}td:first-child,th:first-child{position:sticky;left:0;text-align:left;background:#f5f9fa}th:first-child{z-index:2}.pos{color:#06745b}.neg{color:#af3447}
 </style>
-<header>AutoXTrade / MULTIMERCADO　<span>M30 · SIMULAÇÃO SEM ORDENS</span></header><main>
+<header>AutoXTrade / MULTIMERCADO V2　<span>M30 · SIMULAÇÃO SEM ORDENS</span></header><main>
 <h1>Quais mercados cabem na banca?</h1>
-<p>Dezembro de 2021 a novembro de 2026 · Risco de 0,5% por entrada · Contratos da demo</p>
-<nav><label>Banca em R$<select id="bank"><option>200</option><option>100</option></select></label><label>Ativo<select id="asset"><option>Todos</option></select></label><label>Regra<select id="rule"><option>Todas</option></select></label><label>Janela<select id="period"><option>Completo</option><option>Desenvolvimento</option><option>Validação</option></select></label></nav>
-<div id="stats"></div>
+<p>Dezembro de 2021 a novembro de 2026 · Lotes da demo e duas hipóteses de volume</p>
+<nav><label>Banca em R$<select id="bank"><option>200</option><option>100</option><option>500</option><option>1000</option><option>2000</option><option>5000</option></select></label>
+<label>Risco<select id="risk"><option value="0.5">0,5%</option><option value="0.25">0,25%</option><option value="1">1%</option></select></label>
+<label>Volume<select id="model"><option value="MT5">MT5 · contrato da demo</option><option value="Fracionado">Fracionado · 1/10</option><option value="Cent">Cent · 1/100</option></select></label><label>Ativo<select id="asset"><option>Todos</option></select></label><label>Regra<select id="rule"><option>Todas</option></select></label><label>Janela<select id="period"><option>Completo</option><option>Desenvolvimento</option><option>Validação</option></select></label></nav>
+<p id="note"></p><div id="stats"></div>
+<section><h2>Ranking dos mercados · dezembro de 2024 a novembro de 2026</h2>
+<p>A regra foi escolhida por ativo nos três primeiros anos. A posição usa o menor retorno dos dois spreads nos dois anos seguintes. A diferença para a Selic está em pontos percentuais. O ranking inclui todas as regras e ativos da banca, risco e volume escolhidos.</p><div id="ranking" class="scroll"></div></section>
 <section><h2>Resultado por ativo e regra</h2>
-<p>Estresse usa spread 50% maior. Menor banca e mediana consideram margem e stop para o menor lote antes dos conflitos entre sinais. Um traço indica ausência de operações ou de dados.</p>
+<p>Estresse usa spread 50% maior. P50, P75 e P90 estimam a banca em reais para comportar 50%, 75% e 90% dos sinais após os filtros, antes de conflitos de horário. O valor inclui margem e risco no volume mínimo. Um traço indica ausência de operações ou de dados.</p>
 <div id="results" class="scroll"></div></section>
 <section><h2>Disponibilidade dos contratos</h2><div id="coverage" class="scroll"></div></section>
-<section><h2>Como ler</h2><p>O desenvolvimento termina em novembro de 2024. A validação cobre os dois anos seguintes. Cada conta reinicia o saldo por janela. A triagem exige cobertura completa, nenhuma posição atravessando a meia-noite, 50 operações ou mais, queda de até 10% nos fechamentos M30 e retorno acima da Selic bruta nas três janelas e nos dois spreads.</p>
+<section><h2>Como ler</h2><p>No ranking, só concorrem no desenvolvimento regras com pelo menos 50 operações e queda de até 10% em ambos os spreads. Escolhemos a de maior retorno no pior spread. A validação também exige 50 operações por spread, sem limitar a queda para entrar no ranking. O desenvolvimento termina em novembro de 2024. A validação cobre os dois anos seguintes. Cada conta reinicia o saldo por janela. A triagem exige cobertura completa, nenhuma posição atravessando a meia-noite, 50 operações ou mais, queda de até 10% nos fechamentos M30 e retorno acima da Selic bruta nas três janelas e nos dois spreads.</p>
 <p>Preço Bid. Spread da última barra encerrada ou da cotação de exportação na ausência de valor positivo. Deslizamento de um tick por lado. Comissão de US$ __FEE__ por lote no ciclo completo. Dólar a R$ 5. Fuso assumido do servidor em __ZONE__. Custos de rolagem e dividendos não estão incluídos. As estimativas de margem usam condições da exportação.</p>
 <small>Resultados exploratórios. O histórico pode incluir descontinuidades. Lucro passado não comprova rentabilidade futura. A mediana de capital não é recomendação de depósito.</small></section></main>
 <script>
@@ -26,12 +30,16 @@ function table(id,heads,values){
 }
 for(const [id,col] of [['asset','ativo'],['rule','regra']])for(const v of new Set(rows.map(r=>r[col])))el(id).add(new Option(v,v));
 function draw(){
- const p=el('period').value,s=p+'_stress',a=rows.filter(x=>x.banca==el('bank').value&&(!el('asset').selectedIndex||x.ativo===el('asset').value)&&(!el('rule').selectedIndex||x.regra===el('rule').value));
+ const pool=rows.filter(x=>x.modelo===el('model').value&&x.risco_pct==el('risk').value&&x.banca==el('bank').value);
+ el('note').textContent=el('model').value==='MT5'?'Lote mínimo e incremento observados na demo.':'Hipótese de volume reduzido. Mínimo e passo menores, com custos proporcionais. A disponibilidade na corretora não foi confirmada.';
+ const ranks=pool.filter(x=>x.posicao!=null).sort((a,b)=>a.posicao-b.posicao);
+ table('ranking',['Posição','Ativo','Regra','Operações base','Retorno base','Estresse','Pior menos Selic','Queda base','Queda estresse'],ranks.length?ranks.map(x=>[x.posicao,x.simbolo,x.regra,x.Validação_operacoes,pct(x.Validação_retorno),pct(x.Validação_stress_retorno),num(x.excesso_selic_pp),pct(x.Validação_queda),pct(x.Validação_stress_queda)]):[['Sem candidatos com cobertura e amostra suficientes']]);
+ const p=el('period').value,s=p+'_stress',a=pool.filter(x=>(!el('asset').selectedIndex||x.ativo===el('asset').value)&&(!el('rule').selectedIndex||x.regra===el('rule').value));
  const n=x=>x[p+'_operacoes'],ret=(x,t)=>x[t+'_operacoes']?pct(x[t+'_retorno']):'—';
  a.sort((x,y)=>y.passou-x.passou||y.valido-x.valido||!!n(y)-!!n(x)||y[p+'_retorno']-x[p+'_retorno']);
  el('stats').innerHTML=[['Operaram',a.filter(n).length+' / '+a.length],['Acima da Selic no período',a.filter(x=>x.valido&&n(x)&&x[p+'_selic']!=null&&x[p+'_retorno']>x[p+'_selic']).length],['Passaram na triagem',a.filter(x=>x.passou).length],['Selic bruta',pct(a[0]?.[p+'_selic'])]].map(([k,v])=>'<article>'+k+'<b>'+v+'</b></article>').join('');
- table('results',['Ativo','Regra','Operações','Recusas','Saldo R$','Retorno','Estresse','Queda M30','Menor banca R$','Mediana R$','Triagem'],a.map(x=>[x.simbolo,x.regra,n(x),x[p+'_recusas'],num(x[p+'_saldo']),ret(x,p),ret(x,s),n(x)?pct(x[p+'_queda']):'—',num(x[p+'_piso']),num(x[p+'_mediana']),x.passou?'Sim':!x.valido?'Incompleto ou pernoite':'—']));
+ table('results',['Ativo','Regra','Operações','Recusas','Saldo R$','Retorno','Estresse','Queda M30','Menor banca R$','P50 R$','P75 R$','P90 R$','Triagem'],a.map(x=>[x.simbolo,x.regra,n(x),x[p+'_recusas'],num(x[p+'_saldo']),ret(x,p),ret(x,s),n(x)?pct(x[p+'_queda']):'—',num(x[p+'_piso']),num(x[p+'_mediana']),num(x[p+'_p75']),num(x[p+'_p90']),x.passou?'Sim':!x.valido?'Incompleto ou pernoite':'—']));
 }
-table('coverage',['Ativo','Símbolo MT5','Histórico','Barras sem spread'],statusRows.map(x=>[x.asset,x.symbol||'—',x.status,pct(x.sem_spread_pct)]));
+table('coverage',['Ativo','Símbolo MT5','Histórico','Barras sem spread','Exportador'],statusRows.map(x=>[x.asset,x.symbol||'—',x.status,pct(x.sem_spread_pct),x.exportador]));
 document.querySelectorAll('select').forEach(e=>e.onchange=draw);draw()
 </script></html>

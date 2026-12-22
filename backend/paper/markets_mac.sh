@@ -15,7 +15,7 @@ if [ "$mode" != "--analisar" ]; then
         echo "Versão anterior em $backup"
     fi
     cp mt5/AutoxMultiMercado.mq5 "$file"
-    echo "No MetaEditor, abra Scripts > AutoxMultiMercado.mq5 e compile."
+    echo "No MetaEditor, abra Scripts > AutoxMultiMercado.mq5 e compile a versão 2.00."
     echo "No MT5 demo 1316651, execute Scripts > AutoxMultiMercado em um gráfico."
     echo "Aguardando uma nova exportação. Para analisar depois use --analisar."
     open -R "$file"
@@ -30,14 +30,17 @@ while True:
     files=[p for p in Path(parent).glob("1316651_*/done.txt")
            if p.stat().st_mtime>=after and p.read_bytes().strip()==b"1316651"]
     if files:
-        print(max(files,key=lambda p:p.stat().st_mtime).parent)
+        latest=max(files,key=lambda p:p.stat().st_mtime).parent
+        if mode!="--analisar" and b"margin_probe" not in (latest/"contracts.csv").read_bytes().splitlines()[0]:
+            sys.exit("A exportação veio da V1. Salve e compile a V2 no MetaEditor e repita.")
+        print(latest)
         break
     if mode=="--analisar":
         sys.exit("Nenhuma exportação concluída para a demo.")
     time.sleep(3)
 PY
 )"
-dest="$(mktemp -d "$root/MultiMercado-XXXXXX")"
+dest="$(mktemp -d "$root/MultiMercadoV2-XXXXXX")"
 echo "Dados em $batch"
 cd backend
 cache=()
@@ -49,8 +52,8 @@ if [ "$(date +%Y%m)" -lt 202702 ]; then
         fi
     done
 fi
-.venv-tools/bin/uv run --no-project --python 3.12 --with pandas==2.3.3 --with pandas-ta==0.4.71b0 python -m paper.markets "$batch" "$dest" --fee "${AUTOX_FEE:-0}" --zone "${AUTOX_ZONE:-Europe/Athens}" "${cache[@]}"
-(cd "$dest" && /usr/bin/zip -q MultiMercado.zip *.csv mercados.html && if [ -f selic.json ]; then /usr/bin/zip -q MultiMercado.zip selic.json; fi)
-echo "$dest/MultiMercado.zip"
+.venv-tools/bin/uv run --no-project --python 3.12 --with pandas==2.3.3 --with pandas-ta==0.4.71b0 --with numba==0.61.2 python -m paper.markets "$batch" "$dest" --fee "${AUTOX_FEE:-0}" --zone "${AUTOX_ZONE:-Europe/Athens}" "${cache[@]}"
+(cd "$dest" && /usr/bin/zip -q MultiMercadoV2.zip *.csv mercados.html && if [ -f selic.json ]; then /usr/bin/zip -q MultiMercadoV2.zip selic.json; fi)
+echo "$dest/MultiMercadoV2.zip"
 open "$dest/mercados.html"
-open -R "$dest/MultiMercado.zip"
+open -R "$dest/MultiMercadoV2.zip"
