@@ -15,7 +15,7 @@ DAY, WEEK = .02, .04
 
 
 def specs(path):
-    df = pd.read_csv(path, sep=";").set_index("par")
+    df = pd.read_csv(path, sep=";",dtype=str).set_index("par").replace(",", ".", regex=True)
     if len(df)!=4 or set(df.index)!=set(USD_PAIRS):
         raise ValueError("Confira os quatro pares da demo")
     values = df[["minimo","passo","maximo","compra","venda","spread_pips","alavancagem"]].astype(float)
@@ -90,18 +90,36 @@ def replay(paths,contracts,initial,risk,step):
             continue
         units = int(minimum+math.floor((cap-minimum)/inc)*inc)
         busy = p["exit"]
+        partial = 0
+        booked = 0.
+        if "piece" in p:
+            # Both legs must be legal. Book the first at its actual execution date.
+            candidate = int(minimum + math.floor((units/2-minimum)/inc)*inc)
+            if candidate>=minimum and units-candidate>=minimum and (units-candidate-minimum)%inc==0:
+                partial = candidate
+                piece = p["piece"]
+                if piece["exit"].date()!=day:
+                    day, day_start = piece["exit"].date(),balance
+                if piece["exit"].isocalendar()[:2]!=week:
+                    week, week_start = piece["exit"].isocalendar()[:2],balance
+                booked = partial*5*piece["profit"]
+                balance += booked
+                peak = max(peak,balance)
+                dd = max(dd,100*(1-balance/peak))
         # Rebase on the pre-exit balance when a position crosses a boundary.
         if busy.date()!=day:
             day,day_start = busy.date(),balance
         if busy.isocalendar()[:2]!=week:
             week,week_start = busy.isocalendar()[:2],balance
-        pnl = units*5*p["profit"]
+        pnl = (units-partial)*5*p["profit"]
         balance += pnl
         peak = max(peak,balance)
         dd = max(dd,100*(1-balance/peak))
         trades.append(dict(par=p["symbol"],perfil=p["profile"],entrada=str(t),saida=str(busy),
                            lado=p["side"],motivo=p["reason"],unidades=units,risco_rs=5*units*p["risk"],
-                           resultado=pnl,saldo=balance))
+                           resultado=pnl+booked,saldo=balance))
+        if partial:
+            trades[-1].update(parcial=partial,saida_parcial=str(piece["exit"]),resultado_parcial=booked)
         if balance<=0:
             break
     return dict(saldo=balance,queda_pct=dd,recusas=refused,conflitos=conflicts,

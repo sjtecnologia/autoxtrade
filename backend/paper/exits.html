@@ -1,0 +1,33 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoXTrade · Saídas da DiDi M30</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f6;color:#15364a;font:15px/1.55 system-ui;font-variant-numeric:tabular-nums}header{background:#10293d;color:white;padding:17px 5%}header span{color:#86e8d1;font-size:12px;letter-spacing:1px}main{max-width:1120px;margin:auto;padding:20px}section{background:white;border:1px solid #d6e1e5;border-radius:14px;padding:18px;margin:16px 0}h1,h2,p{margin:6px 0 12px}h2{font-size:18px}label,p{color:#476274}select{display:block;font:inherit;color:#173950;padding:8px;border:1px solid #b3c4cd;background:white;border-radius:7px}nav{display:flex;gap:12px;flex-wrap:wrap}section div{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{text-align:right;border-bottom:1px solid #e6edef;padding:9px}td:first-child,th:first-child{text-align:left}th{font-size:13px}tbody tr:first-child{background:#eef8f7}#alert{background:#fff2cd;padding:10px;border-radius:8px;margin-top:14px}.pos{color:#006c55}.neg{color:#b43237}@media(max-width:600px){main,section{padding:12px}h1{font-size:23px}}
+</style>
+<header><b>AutoXTrade</b>　<span>LABORATÓRIO · SEM ORDENS</span></header>
+<main><h1>DiDi M30 · Comparação de saídas</h1><p>Quatro pares, uma posição por vez. Cada ano vai de dezembro a novembro. A banca reinicia em cada teste anual.</p>
+<nav><label>Banca<select id="b"><option>200</option><option>100</option></select></label>
+<label>Volume mínimo<select id="v"><option value="MT5">Contrato MT5</option><option value="100">100 · hipótese</option><option value="10">10 · hipótese</option></select></label>
+<label>Risco por entrada<select id="r"><option value="0.5">0,5%</option><option value="0.25">0,25%</option><option value="1">1%</option></select></label>
+<label>Período<select id="p"></select></label></nav>
+<div id="alert"></div>
+<section><h2>Resultados com dois custos de execução</h2><p>As duas colunas de retorno comparam o spread-base com um adicional de 0,5 pip. Os demais indicadores usam o spread-base. A queda considera o saldo realizado.</p><div id="compare"></div></section>
+<section><h2>Teste progressivo anual</h2><p>Em cada ano de seleção, exigimos ao menos 20 operações e retorno positivo nos dois spreads. A regra com maior retorno no pior dos dois casos é aplicada ao ano seguinte. Sem candidata, a banca fica parada. Todos os anos aparecem independentemente do filtro de período.</p><div id="walk"></div></section>
+<section><h2>Como interpretar</h2><p>A referência usa stop original e alvo de 3 vezes o risco inicial (3R). Os prazos contam horas corridas até a primeira abertura M5 disponível. Sexta encerra a partir das 20h do servidor e impede novas entradas até o fim da sexta.</p>
+<p>Proteção move o stop ao preço de entrada depois de 1R. ATR segue a melhor cotação favorável a 2 ATR após 1R. Ambas as mudanças valem a partir da vela M5 seguinte. Reversão exige DiDi e DMI opostos no fechamento M30. Parcial realiza até metade em 1R se as duas partes respeitarem o volume mínimo e o incremento.</p>
+<p>Custos estimados a partir da captura anterior, dólar a R$ 5, comissão zero e deslizamento de 0,1 pip por lado. Os limites de 2% ao dia e 4% por semana restringem entradas. Custos e saltos podem ampliar as perdas. Os dados já foram usados em estudos anteriores.</p></section></main>
+<script>
+const rows=__DATA__,walk=__WALK__, $=id=>document.getElementById(id), num=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), pct=n=>'<span class="'+(n<0?'neg':n>0?'pos':'')+'">'+num(n)+'%</span>';
+function table(id,heads,values){$(id).innerHTML='<table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+values.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+$('p').innerHTML=[...new Set(rows.map(z=>z.periodo))].map(x=>'<option>'+x+'</option>').join('');
+function draw(){
+const selected=x=>x.banca==$('b').value&&x.minimo==$('v').value&&x.risco_pct==$('r').value;
+const group=rows.filter(x=>selected(x)&&x.periodo==$('p').value), normal=group.filter(x=>!x.extra);
+$('alert').textContent=($('v').value==='MT5'?'':'Volume hipotético. ')+(group.some(x=>x.operacoes)?'Compare também a queda e a duração das posições.':'Nenhuma operação coube no orçamento de risco e margem. Saldo parado não demonstra segurança.');
+table('compare',['Regra','Operações','Saldo R$','Base','+0,5 pip','Queda','Média (h)','Máx. (h)','Recusas','Conflitos','Parciais'],normal.map(x=>{
+const y=group.find(z=>z.extra&&z.regra===x.regra);
+return [x.regra,x.operacoes,num(x.saldo),x.operacoes?pct(x.retorno):'—',y.operacoes?pct(y.retorno):'—',x.operacoes?pct(x.queda_pct):'—',x.operacoes?num(x.horas_media):'—',x.operacoes?num(x.horas_max):'—',x.recusas,x.conflitos,x.parciais]}));
+const w=walk.filter(selected);
+table('walk',['Seleção','Teste','Regra','Operações','Base','+0,5 pip'],w.filter(x=>!x.extra).map(x=>[x.treino,x.teste,x.regra,x.operacoes,pct(x.retorno),pct(w.find(y=>y.extra&&y.teste===x.teste).retorno)]))
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=draw);draw()
+</script></html>
