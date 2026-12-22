@@ -125,7 +125,7 @@ def trade(q,item,mode,target,extra,end,*,friction=True):
     return (t,q.time[i+j],s*entry,(risk+slip)*5.,marks,reason,s,checks)
 
 
-def simulate(paths,times,contracts,bank,risk,step,pause,writer=None,key=None):
+def simulate(paths,times,contracts,bank,risk,step,pause,writer=None,key=None,*,adaptive=False):
     balance = peak = marked = float(bank)
     dd = floating = 0.
     day = week = until = None
@@ -142,7 +142,8 @@ def simulate(paths,times,contracts,bank,risk,step,pause,writer=None,key=None):
             day,day_start = t.date(),balance
         if week!=t.isocalendar()[:2]:
             week,week_start = t.isocalendar()[:2],balance
-        room = min(balance*risk,balance-day_start*(1-DAY),balance-week_start*(1-WEEK))
+        rate = risk/2 if adaptive and balance<=peak*.97 else risk
+        room = min(balance*rate,balance-day_start*(1-DAY),balance-week_start*(1-WEEK))
         if room<=1e-9:
             blocked += 1
             continue
