@@ -1,0 +1,15 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Autoxtrade · MultiMercado V3</title>
+<style>
+body{margin:0;background:#eef5f6;color:#173349;font:15px/1.55 system-ui}
+main{max-width:1380px;margin:auto;padding:3vw}header{background:#102f44;color:white;padding:24px;border-radius:16px}
+b{color:#76e5ce;letter-spacing:2px}h1{margin:6px 0}div{overflow:auto;max-height:70vh;border-radius:12px;background:white}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{white-space:nowrap;padding:10px;text-align:right}
+th{position:sticky;top:0;background:#145861;color:white}td:first-child,th:first-child{text-align:left}tr:nth-child(even){background:#f2f8f8}tr:hover{background:#d3f5eb}
+</style><main><header><b>AUTOXTRADE / LAB · V3</b><h1>Uma banca para quatro mercados</h1>
+Bitcoin · Nasdaq 100 · S&amp;P 500 · Dow Jones | M30 · Simulação sem ordens</header>
+<p>Cada linha começa com uma banca nova em reais. Só uma posição por vez. A prioridade em empate é alfabética. Retorno, queda máxima por marcação M30 e Selic acumulada estão em %. O painel mostra contratos MT5. O CSV também inclui volumes hipotéticos de 1/100.</p>
+<details><summary>Regras e limites do teste</summary>
+<p>Desenvolvimento de dez/2021 a nov/2024. Validação de dez/2024 a nov/2026 já explorada na V2. Futuro começa em jan/2027, só com meses completos exportados. Confira cobertura.csv e a coluna cobertura dos cenários. Dados ausentes de spread usam o maior entre a referência e o percentil 90 das últimas 480 barras disponíveis, com referência se faltarem observações.</p>
+<p>Em tendência, rompimento no BTC e abertura de Nova York nos índices. Em lateralização, retorno à média. Base usa stop de 2 ATR e alvo de 4 ATR. Gestão tenta vender ou recomprar metade a 1 risco, se o contrato permitir, e ajusta o stop da próxima vela. Horários exclui médias negativas com pelo menos 30 sinais de treino por ativo e hora do servidor, calculadas sem parcial. Todas as versões pausam novas entradas no dia após perda de 2% ou devolução de metade de um ganho realizado de pelo menos 2%.</p>
+<p>Spread 1 usa um tick de deslizamento por lado. Spread 1,5 usa três. Câmbio fixo de R$ 5 por dólar, margem estimada e comissão por lote de ida e volta conforme cenarios.csv, zero por padrão. Sem swap. Em ambos_custos, Sim exige nas duas simulações da janela cobertura suficiente, pelo menos 50 operações, queda até 10%, nenhuma virada de dia e retorno acima da Selic. Resultado exploratório, sem garantia de execução ou lucro.</p></details>
