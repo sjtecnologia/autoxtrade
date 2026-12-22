@@ -77,13 +77,13 @@ def prepare(q,items):
         yield t,i,q.time.searchsorted(friday),side,original,atr,checks
 
 
-def trade(q,item,mode,target,extra,end):
+def trade(q,item,mode,target,extra,end,*,friction=True):
     """Use signed liquidation prices. A tighter stop takes effect on the next M5."""
     t,i,friday,s,original,atr,checks = item
-    slip = PIP*.1
+    slip = PIP*.1 if friction else 0.
     k = min(friday,end-1)
     a = slice(i,k+1)
-    width = q.width[a]+extra*PIP
+    width = q.width[a]+extra*PIP if friction else np.zeros(k-i+1)
     entry = s*q.o[i]+slip+(width[0] if s>0 else 0.)
     risk = entry-s*original if mode=="Original" else 2*atr
     if risk<=0:
@@ -114,7 +114,7 @@ def trade(q,item,mode,target,extra,end):
     else:
         reason,price = "fim",close[j]
     swap = q.c["compra" if s>0 else "venda"]*.00001
-    carry = (q.nights[i:i+j+1]-q.nights[i])*swap
+    carry = (q.nights[i:i+j+1]-q.nights[i])*swap if friction else np.zeros(j+1)
     # Closed M5 liquidation marks up to, but excluding, the exit candle.
     marks = (close[:j+1]-entry-slip+carry)*5.
     marks[-1] = (price-entry-slip+carry[-1])*5.
