@@ -119,6 +119,7 @@ def main():
     parser.add_argument("--forward", action="store_true",
                         help="Acrescenta dados até o último dia UTC completo para teste posterior")
     parser.add_argument("--years", type=int, choices=(1,3,4,5), default=1)
+    parser.add_argument("--stop-on-missing",action="store_true",help="Interrompe após esgotar as tentativas do primeiro mês ausente")
     args = parser.parse_args()
     if args.forward and args.years != 1:
         parser.error("Use uma janela fixa ou --forward")
@@ -156,6 +157,8 @@ def main():
             except HistoryUnavailable as error:
                 missing.append(start.strftime("%Y-%m"))
                 print("Mês pendente ·", error, flush=True)
+                if args.stop_on_missing:
+                    break
                 continue
             with tempfile.NamedTemporaryFile(dir=archive, delete=False) as tmp:
                 tmp.write(json.dumps({key: rows}).encode())
