@@ -10,12 +10,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from config import settings
 from trading.didi_strategy import (
     _build_indicator_frame, _compute_stop_loss, evaluate_entry, evaluate_exit,
     evaluate_paper_stop_target, evaluate_safe_break,
 )
-from trading.connectors.dwx import parse_server_timestamp
 
 DEFAULT_DATA = Path("/Volumes/MT5Files/DWX/DWX_Historic_Data.txt")
 SPREAD_RATE = Decimal("0.001")
@@ -25,6 +23,9 @@ SIGNAL_EXIT_COST_SPREAD = Decimal("0.0001")  # 1 pip EURUSD por lado, hipótese 
 
 
 def load_candles(path: Path, symbol: str, timeframe: str = "M5") -> pd.DataFrame:
+    from config import settings
+    from trading.connectors.dwx import parse_server_timestamp
+
     payload = json.loads(path.read_text(encoding="utf-8"))
     rows = payload[f"{symbol}_{timeframe}"]
     frame = pd.DataFrame([
@@ -50,15 +51,34 @@ def replay(
     commission_rate: Decimal = COMMISSION_RATE,
     slippage_price: Decimal = Decimal("0"),
     score_from=None,
+    atr_stop_multiple: Decimal | None = None,
+    max_range_atr: float | None = None,
+    entry_budget=None,
+    _prepared: bool = False,
 ) -> dict:
     """Usa só barras já fechadas para sinal e evita posições simultâneas."""
-    frame = _build_indicator_frame(frame)
+    if atr_stop_multiple is not None and atr_stop_multiple <= 0:
+        raise ValueError("ATR stop must be positive")
+    if max_range_atr is not None and max_range_atr <= 0:
+        raise ValueError("Range limit must be positive")
+    if not _prepared:
+        frame = _build_indicator_frame(frame)
     if frame is None or len(frame) < 12:
         return _metrics([])
     trades: list[dict] = []
     open_trade: dict | None = None
+    settled = Decimal("0")
     last_entry_bar = -1
+    # Skip flat bars without a DiDi trigger in the offline scenario comparison.
+    triggers = None
+    if _prepared:
+        triggers = ((frame["didi_buy_signal"] | frame["didi_sell_signal"])
+                    & (frame["ADX_14"] >= adx_min)
+                    & (frame["ADX_14"].diff() > 0)
+                    & (frame["bb_width"].diff() > 0)).to_numpy()
     for i in range(1, len(frame)):
+        if open_trade is None and triggers is not None and not triggers[i]:
+            continue
         window = frame.iloc[: i + 1]
         bar = frame.iloc[i]
         if open_trade:
@@ -73,6 +93,7 @@ def replay(
                 open_trade["exit_time"] = str(bar.timestamp)
                 open_trade["reason"] = "SL" if reason == "SL_HIT" else "TP"
                 trades.append(_settle(open_trade, spread_price, commission_rate, slippage_price))
+                settled += Decimal(str(trades[-1]["pnl_net"]))
                 open_trade = None
             else:
                 # Runtime arms safe break from the latest completed candle.
@@ -88,18 +109,20 @@ def replay(
                 if safe.should_move:
                     open_trade["sl"] = float(safe.new_stop_loss)
                     open_trade["safe_break_armed"] = True
-                exit_eval = evaluate_exit(window, side, _prepared=True)
-                if auto_close_on_exit and exit_eval.should_exit:
+                if auto_close_on_exit and evaluate_exit(window, side, _prepared=True).should_exit:
                     open_trade["exit"] = float(bar.close)
                     open_trade["exit_time"] = str(bar.timestamp)
                     open_trade["reason"] = "STRATEGY"
                     trades.append(_settle(open_trade, spread_price, commission_rate, slippage_price))
+                    settled += Decimal(str(trades[-1]["pnl_net"]))
                     open_trade = None
         if not open_trade and i - last_entry_bar >= 1 and (
             score_from is None or pd.Timestamp(bar.timestamp) >= pd.Timestamp(score_from)
         ):
+            if max_range_atr is not None and bar.high - bar.low > max_range_atr * frame.iloc[i-1]["ATRr_14"]:
+                continue
             evaluation = evaluate_entry(
-                window, adx_min=adx_min,
+                window, adx_min=adx_min, chart_candles=0,
                 require_momentum_confirmation=require_momentum,
                 rr_target=Decimal(str(rr_target)),
                 safe_rr=Decimal(str(safe_break_rr)),
@@ -109,15 +132,29 @@ def replay(
                 if i + 1 >= len(frame):
                     continue
                 next_bar = frame.iloc[i + 1]
+                stop, target = evaluation.stop_loss, evaluation.take_profit
+                sign = 1 if evaluation.direction == "buy" else -1
+                if atr_stop_multiple is not None:
+                    distance = atr_stop_multiple * Decimal(str(bar["ATRr_14"]))
+                    stop = evaluation.entry_price - sign * distance
+                    target = evaluation.entry_price + sign * distance * Decimal(str(rr_target))
+                if entry_budget is not None:
+                    price = Decimal(str(next_bar.open))
+                    risk = sign * (price - stop)
+                    if risk <= 0 or sign * (target - price) <= 0:
+                        continue
+                    costs = 2 * (spread_price + slippage_price) + (price + stop) * commission_rate
+                    if not entry_budget(price, risk + costs, settled):
+                        continue
                 open_trade = {
                     "side": evaluation.direction,
                     "signal_time": str(bar.timestamp),
                     "fill_time": str(next_bar.timestamp),
                     "entry": float(next_bar.open),
-                    "sl": float(evaluation.stop_loss),
+                    "sl": float(stop),
                     # Runtime keeps the stop and target derived from the signal
                     # candle; a gap at the next open changes the realized R:R.
-                    "tp": float(evaluation.take_profit),
+                    "tp": float(target),
                     "safe_break_armed": False,
                 }
                 last_entry_bar = i

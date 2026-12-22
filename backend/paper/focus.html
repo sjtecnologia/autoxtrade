@@ -1,0 +1,31 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoXTrade • Foco</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f6;color:#142e41;font:15px/1.5 system-ui}header{background:#102c40;color:white;padding:18px 5%;font-weight:700}header span{color:#80e0cd;font-size:12px;letter-spacing:2px}main{max-width:1250px;margin:auto;padding:2vw}section,article{background:white;border-radius:12px;padding:16px;margin:14px 0}h1{font-size:clamp(23px,4vw,32px);margin-bottom:0}p{margin:6px 0;color:#496075}nav,#stats{display:flex;gap:12px;flex-wrap:wrap}select{display:block;padding:10px;border:1px solid #bccbd3;border-radius:7px;background:white;font:inherit;color:inherit}article{flex:auto;margin-bottom:0}b{display:block;font-size:22px}table{white-space:nowrap;border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:10px;border-bottom:1px solid #dae6eb}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:white}th{color:#476479}div.scroll{overflow:auto}small{font-size:13px;color:#536674}.pos{color:#00735b}.neg{color:#ad3040}h2{font-size:18px;margin:0 0 6px}@media(max-width:600px){section,article{padding:10px}th,td{padding:7px}}
+</style><header>AutoXTrade　<span>FOCO · SIMULAÇÃO</span></header><main>
+<h1>O resultado se mantém com custos maiores?</h1>
+<p>DiDi apenas no GBPUSD.sd · Londres nos quatro pares com uma posição por vez · Dez/2021 a nov/2026</p>
+<section><nav>
+<label>Banca em R$<select id="bank"><option>200</option><option>100</option></select></label>
+<label>Risco<select id="risk"><option value="0.5">0,5%</option><option value="1">1%</option></select></label>
+<label>Volume mínimo<select id="step"><option value="MT5">Contrato MT5</option><option value="10">10 · hipótese</option><option value="100">100 · hipótese</option></select></label>
+<label>Estratégia<select id="name"><option>DiDi</option><option>Londres</option></select></label>
+<label>Período em detalhe<select id="period"><option value="Validação">Dez/24 a nov/26</option><option value="Desenvolvimento">Dez/21 a nov/24</option><option value="Completo">Cinco anos</option></select></label></nav></section>
+<div id="stats"></div>
+<section><h2 id="status"></h2><p>As colunas de saldo, operações, recusas, filtros e queda usam o spread-base. O teste de estresse acrescenta 0,5 pip ao spread e recalcula as operações.</p>
+<div class="scroll"><table><thead><tr><th>Tempo · Perfil</th><th>Alvo</th><th>Operações</th><th>Recusas</th><th>Filtros</th><th>Saldo R$</th><th>Queda M5</th><th>Retorno</th><th>Estresse</th><th>Triagem</th></tr></thead><tbody id="body"></tbody></table></div></section>
+<section><h2>Como interpretar</h2><p>A referência usa stop de 2 ATR e alvo de 3R. O perfil Alvo altera o alvo para 4R no DiDi e 2R em Londres. Cada alternativa é testada com e sem o filtro de 2,5 pips. À meia-noite o spread simulado é de pelo menos 3 pips, por isso o filtro bloqueia as entradas D1.</p>
+<p>Estrutural usa o extremo de cinco velas com folga de 0,25 ATR. Proteção desloca o stop para a entrada após 1R e para +1R após 2R. Móvel protege 0,25R a partir de 1R e acompanha o extremo a 1,5R. Atualizações valem na próxima vela M5. R representa a distância inicial até o stop.</p>
+<p>A triagem exige pelo menos 50 operações, retorno positivo e queda M5 de até 10% em cada um dos dois períodos separados, nos dois spreads. Cada período reinicia a banca. O traço indica ausência de operações. Recusas decorrem de risco ou margem. Filtros incluem spread ou stop inválido.</p>
+<small>Dados já explorados. A triagem serve para pesquisa. Custos estimados, dólar a R$ 5, comissão zero e deslizamento de 0,1 pip por lado. A queda M5 pode omitir extremos dentro da vela.</small></section></main>
+<script>
+const rows=__DATA__, el=id=>document.getElementById(id),fmt=x=>x.toFixed(2).replace('.',','),pct=x=>'<span class="'+(x>0?'pos':x<0?'neg':'')+'">'+fmt(x)+'%</span>';
+function draw(){
+ const list=rows.filter(x=>x.banca==el('bank').value&&x.risco==el('risk').value&&x.minimo===el('step').value&&x.estrategia===el('name').value);
+ const period=el('period').value,p=period+'_',s=p+'stress_',active=list.filter(x=>x[p+'operacoes']);
+ el('stats').innerHTML=[['Cenários com operações',active.length+' / '+list.length],['Positivos nos dois spreads',active.filter(x=>x[p+'retorno']>0&&x[s+'retorno']>0).length],['Passaram na triagem',list.filter(x=>x.consistente).length]].map(([k,v])=>'<article>'+k+'<b>'+v+'</b></article>').join('');
+ el('status').textContent=active.length?period+' · '+el('name').value:'Nenhuma operação no período com a configuração escolhida';
+ el('body').innerHTML=list.map(x=>{const n=x[p+'operacoes'];return '<tr>'+[x.tempo+' · '+x.perfil,x.alvo+'R',n,x[p+'recusas'],x[p+'filtrados'],fmt(x[p+'saldo']),n?fmt(x[p+'queda_m5'])+'%':'—',n?pct(x[p+'retorno']):'—',x[s+'operacoes']?pct(x[s+'retorno']):'—',x.consistente?'Sim':'—'].map(v=>'<td>'+v+'</td>').join('')+'</tr>'}).join('');
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=draw);draw();
+</script></html>

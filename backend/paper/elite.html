@@ -1,0 +1,60 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoXTrade · Elite</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f5;color:#152f41;font:15px/1.5 system-ui}header{background:#102d40;color:white;padding:20px 4%;font-weight:bold}header span{color:#87e7cd;letter-spacing:2px;font-size:12px}main{padding:2%;max-width:1250px;margin:auto}h1{font-size:clamp(21px,3vw,29px);margin:0}h2{font-size:18px;margin:0 0 6px}section,nav{padding:16px;border-radius:14px;background:white;margin:15px 0}nav,#quotes{display:flex;flex-wrap:wrap;gap:16px}article{background:#12374c;color:white;padding:14px;flex:1;min-width:245px;border-radius:12px}article b{display:block;color:#8be3ce;font-size:18px}select{display:block;padding:9px;font:inherit;background:#fff;border:1px solid #abbfc9;border-radius:7px}p,small{color:#466071;margin:4px 0 12px}.scroll{overflow:auto}table{width:100%;white-space:nowrap;border-spacing:0;text-align:right;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:10px;border-bottom:1px solid #e0e8ed}th{background:#e4f3f0}td:first-child,th:first-child{position:sticky;left:0;text-align:left;background:#f5f9fa}.pos{color:#06745e}.neg{color:#b23445}[hidden]{display:none!important}
+</style>
+<header>AutoXTrade / ELITE　<span>SIMULAÇÃO · SEM ORDENS</span></header>
+<main><h1 id="title"></h1><p id="intro"></p><div id="quotes"></div>
+<nav>
+<label>Banca R$<select id="bank"><option>200</option><option>100</option></select></label>
+<label>Mínimo<select id="step"><option value="MT5">Contrato MT5</option><option value="10">10 unidades · hipótese</option></select></label>
+<label id="periodLabel">Período<select id="period"><option>Completo</option><option>Desenvolvimento</option><option>Validação</option></select></label>
+<label>Agenda<select id="news"><option>Sem agenda</option><option>Notícias</option><option>Controle</option></select></label>
+<label id="groupLabel">Detalhar<select id="group"><option>GBP H4</option><option>NZD livre</option><option>NZD H4</option><option>Dupla</option><option>Dupla H4</option></select></label>
+</nav>
+<section><h2 id="main"></h2><p id="ref"></p><div id="base" class="scroll"></div>
+<small>Dupla reúne GBP com confirmação H4 e NZD livre. Dupla H4 exige confirmação nos dois. Cada carteira admite uma posição. Recusas indicam volume incompatível com risco ou margem. Os traços indicam dados insuficientes.</small></section>
+<section id="risk"><h2>Monte Carlo · sequências de perdas</h2>
+<p>2.000 trajetórias por configuração com pelo menos 30 operações. Blocos de cinco retornos consecutivos do período completo, sem agenda. A queda considera apenas saldos realizados. P95 é o percentil 95 das simulações.</p><div id="mc" class="scroll"></div>
+<small>A frequência de prejuízo descreve as trajetórias reamostradas. Não é uma probabilidade prevista de perda.</small></section>
+<section id="combo"><h2>Correlação dos retornos mensais realizados</h2><p id="pick"></p><div class="scroll" id="co"></div><small>Inclui meses sem operações. A comparação seleciona a menor correlação em valor absoluto no desenvolvimento com pelo menos 12 meses de atividade simultânea por alternativa. A validação usa a escolha congelada.</small></section>
+<section id="stability"><h2>Estabilidade dos parâmetros</h2><p>Alvo em múltiplos do risco inicial. O limite de volatilidade compara a amplitude da vela H1 com a mediana das 48 anteriores. Cada célula indica o retorno com spread-base.</p><div id="grid" class="scroll"></div></section>
+<section><h2>Regras e limites</h2>
+<p>DiDi H1 com stop estrutural e alvo de 4R. GBPUSD usa saída fixa e NZDUSD usa stop móvel. O risco inicial de 0,5% cai para 0,25% quando o saldo fica ao menos 3% abaixo do pico. O filtro adicional aceita amplitude até 1,5 vez a mediana. A simulação inclui spread estimado, swaps arquivados e deslizamento de 0,1 pip por lado. Dólar a R$ 5 e comissão zero.</p>
+<p>Notícias suspende entradas 30 minutos antes e depois de eventos relevantes de alto impacto e durante o dia em caso de horário incerto. Controle usa as mesmas janelas de cobertura sem veto de eventos. Ambos recusam entradas sem registro anterior válido nos últimos 20 minutos. A cobertura dos cartões conta sinais antes dos demais filtros.</p>
+<small>Os resultados históricos são exploratórios. A queda M5 não inclui todos os extremos dentro da vela. As cotações ao vivo são informativas e os preenchimentos são simulados.</small></section></main>
+<script>
+const live=__LIVE__,rows=__DATA__,coverage=__COVER__,corr=__CORR__,prices=__PRICES__;
+const $=id=>document.getElementById(id),fmt=n=>n==null?'—':n.toFixed(2).replace('.',','),pct=n=>n==null?'—':'<span class="'+(n<0?'neg':'pos')+'">'+fmt(n)+'%</span>';
+function table(id,head,body){$(id).innerHTML='<table><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+$('title').textContent=live?'Acompanhamento da demo · H1':'Estabilidade e risco · H1';
+$('intro').textContent=live?'Horários do servidor MT5 · Atualização automática a cada 20 segundos':'Dez/2021 a nov/2026 · Desenvolvimento até nov/2024 e validação desde dez/2024. As janelas reiniciam o saldo.';
+$('quotes').innerHTML=coverage.map(x=>'<article><b>'+x.par+'</b>'+ (live?'Bid '+prices[x.par].bid.toFixed(5)+' · Ask '+prices[x.par].ask.toFixed(5)+'<br>M5 '+x.ultima+'<br>Agenda '+({clear:'disponível',missing:'ausente',blocked:'bloqueada'}[x.agenda])+'<br>':'')+x.com_agenda+' de '+x.sinais+' sinais com agenda · '+x.bloqueados+' sob veto</article>').join('');
+if(live){
+ $('news').innerHTML='<option>Notícias</option><option>Controle</option>';
+ for(const id of ['periodLabel','groupLabel','combo','risk','stability'])$(id).hidden=true;
+ setTimeout(()=>location.reload(),20000)
+}
+function draw(){
+ const match=x=>x.banca==$('bank').value&&x.minimo==$('step').value, period=live?'Demo':$('period').value,news=$('news').value;
+ const set=rows.filter(x=>match(x)&&x.periodo===period&&x.agenda===news),base=set.filter(x=>x.alvo===4&&x.vol===1.5&&x.adaptativo&&!x.extra);
+ $('main').textContent=base.some(x=>x.operacoes)?'Carteiras · '+period:'Nenhuma operação nessa seleção';
+ const ref=base[0].selic;
+ $('ref').textContent=live?'Saldo realizado exclui posições abertas. O saldo estimado inclui a marcação na abertura M5.':(ref==null?'Selic indisponível.':'Selic bruta no período '+fmt(ref)+'%, sem impostos ou taxas.')+' Estresse adiciona 0,5 pip ao spread.';
+ table('base',live?['Perfil','Fechadas','Aberta','Realizado R$','Estimado R$','Recusas']:['Perfil','Operações','Recusas','Saldo R$','Retorno','Estresse','Queda M5','Diferença Selic (p.p.)'],base.map(x=>{
+ const y=set.find(y=>y.grupo===x.grupo&&y.extra&&y.alvo===4&&y.vol===1.5&&y.adaptativo);
+ return live?[x.grupo,x.encerradas,x.aberta||'—',fmt(x.realizado),fmt(x.saldo),x.recusas]:[x.grupo,x.operacoes,x.recusas,fmt(x.saldo),pct(x.operacoes?x.retorno:null),pct(y?.operacoes?y.retorno:null),x.operacoes?fmt(x.queda_m5)+'%':'—',ref!=null&&x.operacoes?fmt(x.retorno-ref):'—']
+ }));
+ if(live)return;
+ $('risk').hidden=period!=='Completo'||news!=='Sem agenda';
+ $('stability').hidden=$('combo').hidden=$('groupLabel').hidden=news!=='Sem agenda';
+ table('mc',['Perfil','Retorno P5','Queda P95','Perdas seguidas P95','Trajetórias negativas'],base.map(x=>[x.grupo,pct(x.retorno_p05),x.queda_p95==null?'—':fmt(x.queda_p95)+'%',x.perdas_seguidas_p95??'—',x.negativos_pct==null?'—':fmt(x.negativos_pct)+'%']));
+ const cs=corr.filter(x=>match(x)&&!x.extra),dev=cs.filter(x=>x.periodo==='Desenvolvimento'&&x.ativos>=12&&x.correlacao!=null).sort((a,b)=>Math.abs(a.correlacao)-Math.abs(b.correlacao));
+ $('pick').textContent=dev.length===2?'Escolha no desenvolvimento para combinar com GBP H4 · '+dev[0].par:'Dados insuficientes para escolher entre as duplas.';
+ table('co',['Com GBP H4','Período','Meses em comum ativos','Correlação'],cs.map(x=>[x.par,x.periodo,x.ativos,fmt(x.correlacao)]));
+ const grid=[];
+ for(const adaptive of [true,false])for(const vol of [0,1.25,1.5,1.75])grid.push([adaptive?'Adaptativo':'Fixo',vol?fmt(vol):'Sem limite extra',...[3,4,5].map(a=>{const r=set.find(x=>x.grupo===$('group').value&&x.vol===vol&&x.alvo===a&&x.adaptativo===adaptive&&!x.extra);return pct(r?.operacoes?r.retorno:null)})]);
+ table('grid',['Risco','Amplitude','Alvo 3R','Alvo 4R','Alvo 5R'],grid)
+}
+document.querySelectorAll('select').forEach(x=>{if(live&&sessionStorage[x.id])x.value=sessionStorage[x.id];x.onchange=()=>{if(live)sessionStorage[x.id]=x.value;draw()}});draw();
+</script></html>

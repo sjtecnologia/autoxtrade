@@ -1,0 +1,41 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoXTrade · Diagnóstico</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4f6;color:#12354a;font:15px/1.55 system-ui;font-variant-numeric:tabular-nums}header{background:#102c41;color:white;padding:16px 5%}header span{color:#87ebd6;font-size:12px;letter-spacing:1px}main{max-width:1150px;margin:auto;padding:20px}section{background:#fff;border:1px solid #dae4e9;border-radius:14px;padding:18px;margin:16px 0}h1,h2,p{margin:6px 0 12px}h2{font-size:18px}label,p,small{color:#476275}select,button{display:block;font:inherit;color:#13384c;padding:8px;border:1px solid #c5d6df;background:white;border-radius:7px}button{padding:5px 9px;cursor:pointer;color:#005d55}nav,#cards{display:flex;gap:14px;flex-wrap:wrap}section div{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{text-align:right;border-bottom:1px solid #e6edef;padding:9px}td:first-child,th:first-child{text-align:left}th{font-size:13px}tr.chosen{background:#def6ee}#note{background:#fff2d2;padding:12px;border-radius:8px;margin-top:14px}.pos{color:#006d56}.neg{color:#ae263c}article{flex:1;min-width:140px;border-radius:9px;background:#f1f6f8;padding:12px}b{display:block;font-size:20px}@media(max-width:600px){main,section{padding:12px}h1{font-size:23px}}
+</style>
+<header>AutoXTrade　<span>DIAGNÓSTICO · SIMULAÇÃO SEM ORDENS</span></header>
+<main><h1>De onde vem o resultado?</h1><p>Dezembro de 2021 a novembro de 2026 · Quatro pares · Horário estimado em __ZONE__</p>
+<nav><label>Banca inicial<select id="bank"><option>200</option><option>100</option></select></label>
+<label>Volume mínimo<select id="step"><option value="10">10 · hipótese</option><option value="100">100 · hipótese</option><option value="MT5">Contrato MT5</option></select></label>
+<label>Risco<select id="risk"><option value="0.5">0,5%</option><option value="1">1%</option></select></label>
+<label>Spread<select id="extra"><option value="0">Base</option><option value="0.5">+0,5 pip</option></select></label></nav>
+<div id="note"></div>
+<section><h2>Custos por estratégia · R$</h2><p>Escolha uma linha para explorar os detalhes. O bruto usa o preço de venda (Bid) nas duas pontas, mantendo as mesmas operações e volumes. Para chegar ao líquido, subtraia spread e deslizamento e some o swap com seu sinal.</p><div id="costs"></div><small>Custos estimados com o contrato arquivado, comissão zero e dólar a R$ 5. Valores arredondados para exibição.</small></section>
+<section><h2 id="detail"></h2><nav><label>Agrupar por<select id="dimension"><option value="par">Ativo</option><option value="direcao">Compra e venda</option><option value="dia">Dia da semana</option><option value="hora_servidor">Hora da entrada</option><option value="regime">Regime</option><option value="motivo">Motivo da saída</option></select></label></nav><div id="segments"></div><small>O agrupamento descreve as operações realizadas. Excluir um horário ou ativo mudaria a sequência de entradas.</small></section>
+<section id="exc"><h2>Movimento durante a posição</h2><div id="cards"></div><p id="stops"></p>
+<small>1R é a distância da entrada ao stop. As excursões favoráveis e adversas são limites inferiores, pois a ordem dos extremos da última vela não é conhecida. Uma recuperação após o stop não demonstra que manter a posição seria lucrativo.</small></section>
+<section id="ctl"><h2>Experimentos com spread-base</h2><p>O simulador recalcula cada sequência, inclusive o tamanho e a elegibilidade das entradas. O teste sem custos remove spread, deslizamento e swap. Os sorteios redistribuem datas elegíveis no mesmo ano, par e horário, preservando o número de sinais por direção.</p><div id="controls"></div><p id="random"></p></section>
+</main><script>
+const rows=__CASES__,groups=__GROUPS__,controls=__CONTROLS__;
+const $=id=>document.getElementById(id),num=n=>n==null?'—':n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), cash=n=>n==null?'—':'<span class="'+(n<0?'neg':n>0?'pos':'')+'">'+num(n)+'</span>';
+let choice='DiDi';
+function table(id,heads,values,active=-1){$(id).innerHTML='<table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+values.map((row,i)=>'<tr class="'+(i===active?'chosen':'')+'">'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function draw(){
+const selected=rows.filter(x=>x.banca==$('bank').value&&x.minimo==$('step').value&&x.risco==$('risk').value), list=selected.filter(x=>x.extra==$('extra').value),x=list.find(z=>z.estrategia===choice),base=selected.find(z=>z.estrategia===choice&&!z.extra);
+$('note').textContent='__STATUS__ · '+(x.minimo==='MT5'?'Volume do contrato. ':'Volume hipotético. ')+(x.operacoes?'':'Nenhuma operação nessa configuração.');
+table('costs',['Estratégia','Operações','Bruto Bid','Spread','Deslizamento','Swap','Líquido','Saldo'],list.map(z=>['<button>'+z.estrategia+'</button>',z.operacoes,cash(z.bruto),num(z.spread),num(z.desl),cash(z.swap),cash(z.saldo-z.banca),num(z.saldo)]),list.indexOf(x));
+$('costs').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{choice=list[i].estrategia;draw()});
+$('detail').textContent=choice+' · resultado por segmento';
+const g=groups.filter(y=>y.id===x.id&&y.dimensão===$('dimension').value);
+table('segments',['Segmento','Operações','Ganhos','Bruto','Spread','Deslizamento','Swap','Líquido'],g.map(y=>[y.valor,y.operacoes,y.ganhos,cash(y.bruto),num(y.spread),num(y.deslizamento),cash(y.swap),cash(y.liquido)]));
+$('exc').hidden=!controls.length||!x.operacoes;
+$('cards').innerHTML=[['Favorável mediano',num(x.mfe)+'R'],['Adverso mediano',num(x.mae)+'R'],['Atingiram 1R',x.r1],['Atingiram 2R',x.r2],['Atingiram 3R',x.r3]].map(([a,b])=>'<article>'+a+'<b>'+b+'</b></article>').join('');
+$('stops').textContent=x.recuperou+' de '+x.avaliados+' stops avaliáveis chegaram a +1R em até 24 horas após a vela de saída. '+x.dupla+' velas de saída tocaram os dois limites. '+x.conferidas+' registros conferidos de '+x.operacoes+'.';
+$('ctl').hidden=!controls.length;
+const paths=controls.filter(y=>y.id===base.id),random=paths.filter(y=>y.teste.startsWith('Sorteio')&&y.operacoes).map(y=>y.retorno).sort((a,b)=>a-b);
+table('controls',['Experimento','Alvo','Operações','Recusas','Saldo R$','Retorno %','Queda M5 %'],paths.filter(y=>!y.teste.startsWith('Sorteio')).map(y=>[y.teste,y.alvo+'R',y.operacoes,y.recusas,num(y.saldo),y.operacoes?cash(y.retorno):'—',y.operacoes?num(y.queda_m5):'—']));
+const n=random.length;
+$('random').textContent=n&&base.operacoes?'Em '+n+' sorteios com operações, o retorno mediano foi '+num((random[Math.floor(n/2)]+random[Math.floor((n-1)/2)])/2)+'%. O original superou '+random.filter(v=>v<base.retorno).length+' sorteios. Comparação exploratória.':'Sem amostra comparável com operações.';
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=draw);draw()
+</script></html>
