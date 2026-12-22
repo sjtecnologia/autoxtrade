@@ -23,7 +23,7 @@ PROFILES = {
 }
 
 
-def load_m5(path, symbol="EURUSD", *, completed_year=False):
+def load_m5(path, symbol="EURUSD", *, completed_year=False, closed_archive=False):
     payload = json.loads(path.read_bytes())
     key = f"{symbol}_M5"
     if key not in payload:
@@ -39,6 +39,10 @@ def load_m5(path, symbol="EURUSD", *, completed_year=False):
             or (prices <= 0).any().any() or (frame.volume < 0).any()
             or (frame.low > prices.min(axis=1)).any() or (frame.high < prices.max(axis=1)).any()):
         raise ValueError("Verifique os dados de EURUSD M5")
+    if closed_archive:
+        if frame.index[-1] >= pd.Timestamp.now(tz="UTC").tz_localize(None).normalize().replace(day=1):
+            raise ValueError("Arquivo inclui mês em andamento")
+        return frame
     # The last DWX candle may still be forming.
     if completed_year and frame.index[-1] < pd.Timestamp("2026-12-01") and pd.Timestamp.now(tz="UTC") >= pd.Timestamp("2026-12-02", tz="UTC"):
         return frame

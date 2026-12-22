@@ -1,0 +1,32 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoXTrade | Expansão</title>
+<style>body{margin:0;color:#153343;background:#eff4f6;font:15px/1.55 system-ui}header{background:#102c40;color:#fff;padding:18px 4%;font-weight:700}main{max-width:1280px;margin:auto;padding:2%}section,nav{background:white;border-radius:14px;margin:12px 0;padding:16px}nav{display:flex;flex-wrap:wrap;gap:14px}select{display:block;padding:8px;font:inherit;border-radius:6px;border:1px solid #b3c3c9;background:white}h1{font-size:25px;margin-bottom:0}h2{font-size:18px}p{color:#476070;margin-top:4px}div{overflow:auto;max-height:65vh}table{border-spacing:0;white-space:nowrap;text-align:right;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:10px;border-bottom:1px solid #dee6ed}th{position:sticky;top:0;background:#e3f2f1}td:first-child,th:first-child{position:sticky;left:0;background:#f6fafc;text-align:left}th:first-child{z-index:2}.ok{color:#00735b;font-weight:600}.loss{color:#ac3541}</style>
+<header>AutoXTrade　/　EXPANSÃO　·　SIMULAÇÃO SEM ORDENS</header>
+<main><h1>Quanto capital os sinais exigem?</h1>
+<p id="range"></p>
+<nav>
+<label>Contrato<select id="account"><option value="MT5">MT5 · arquivo</option><option value="Cent">10 unidades · hipótese</option><option value="Unidade">1 unidade · hipótese</option></select></label>
+<label>Banca<select id="bank"><option value="200">R$ 200</option><option value="100">R$ 100</option></select></label>
+<label>Risco<select id="risk"><option value="0.5">0,5%</option><option value="1">1%</option></select></label>
+<label>Estratégia<select id="group"><option>GBPUSD.sd</option><option>EURUSD.sd</option><option>AUDUSD.sd</option><option>NZDUSD.sd</option><option>DiDi 4</option><option>Londres</option><option>Combinada</option></select></label>
+<label>Período<select id="period"></select></label></nav>
+<section><h2 id="total"></h2>
+<p>Valores em reais. A mediana estima a banca que comportaria o volume mínimo em metade dos sinais. P90 cobre aproximadamente 90%. Os cálculos consideram margem e risco inicial por sinal, antes das pausas e conflitos. Não indicam um depósito seguro.</p>
+<div><table><thead><tr><th>Saída · alvo · tendência</th><th>Operações</th><th>Recusas</th><th>Saldo</th><th>Retorno</th><th>Estresse</th><th>Queda M5</th><th>Menor banca</th><th>Mediana</th><th>P90</th><th>Triagem</th></tr></thead><tbody id="list"></tbody></table></div>
+</section><section><h2>Como interpretar</h2>
+<p>O estresse adiciona 0,5 pip ao spread e recalcula a carteira. Traços indicam falta de operações ou de sinais. A triagem exige pelo menos 50 operações, retorno positivo e queda M5 de até 10% em cada janela de avaliação e nos dois spreads. O histórico já foi explorado. Muitas combinações podem produzir ganhos por acaso.</p>
+<p>DiDi H1 usa stop estrutural. A saída parcial realiza metade em 1R e acompanha o restante com stop móvel. Londres M30 usa alvo de 2R. A carteira combinada mantém uma posição e aplica os filtros de tendência somente ao DiDi.</p>
+<p>Os volumes alternativos são hipóteses com cotações e swaps do arquivo, dólar a R$ 5, comissão zero e deslizamento de 0,1 pip por lado. O cenário Cent usa piso de 1,4 pip. A queda nos fechamentos M5 pode omitir perdas dentro da vela.</p></section></main>
+<script>
+const data=__ROWS__, mode="__PERIOD__", $=id=>document.getElementById(id), fmt=x=>x==null?'—':x.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+$('period').innerHTML=(mode==='Futuro'?['Futuro']:['Completo','Desenvolvimento','Validação']).map(x=>'<option>'+x+'</option>').join('');
+$('range').textContent=(mode==='Futuro'?'Desde janeiro de 2027':'Dez/21 a nov/26 · Corte em dez/24')+' · Fim exclusivo em __END__';
+function draw(){
+ const a=data.filter(x=>x.conta===$('account').value&&x.banca==$('bank').value&&x.risco==$('risk').value&&x.grupo===$('group').value),p=$('period').value+'_',s=p+'stress_';
+ $('total').textContent=a.filter(x=>x[p+'operacoes']).length+' de '+a.length+' configurações operaram · '+a.filter(x=>x.triagem).length+' passaram na triagem';
+ $('list').innerHTML=a.map(x=>{
+ const pct=k=>x[k+'operacoes']?'<span class="'+(x[k+'retorno']<0?'loss':'ok')+'">'+fmt(x[k+'retorno'])+'%</span>':'—';
+ return '<tr>'+[x.saida+' · '+x.alvo+'R · '+x.tendencia,x[p+'operacoes'],x[p+'recusas'],fmt(x[p+'saldo']),pct(p),pct(s),x[p+'operacoes']?fmt(x[p+'queda_m5'])+'%':'—',...['piso','mediana','p90'].map(k=>fmt(x[p+k])),x.triagem?'Sim':'—'].map(v=>'<td>'+v+'</td>').join('')+'</tr>'}).join('');
+}
+document.querySelectorAll('select').forEach(e=>e.onchange=draw);draw();
+</script></html>
