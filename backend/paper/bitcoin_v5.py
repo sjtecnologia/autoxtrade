@@ -192,24 +192,82 @@ def windows(f,now):
         yield "Futuro",FUTURE,cut
 
 
+def previous_m15(src,symbol):
+    """Use only a completed V4 export for this same login and broker symbol."""
+    root = src.parent.parent/"AutoxV4"
+    for done in sorted(root.glob("1316651_*/done.txt"),key=lambda p:p.stat().st_mtime,reverse=True):
+        try:
+            if done.read_bytes().strip()!=b"1316651":
+                continue
+            manifest = pd.read_csv(done.parent/"contracts.csv",sep=";",encoding="cp1252")
+            row = manifest[(manifest.asset=="BTCUSD")&(manifest.symbol==symbol)]
+            if len(row)!=1:
+                continue
+            f = pd.read_csv(done.parent/"BTCUSD.csv",sep=";").set_index("time")
+            f.index = pd.to_datetime(f.index,format="%Y.%m.%d %H:%M")
+            if (len(f)==row.iloc[0]["rows"] and not f.index.has_duplicates
+                    and f.index.is_monotonic_increasing and (f.index.minute%15==0).all()):
+                return f[["open","high","low","close","volume"]].astype(float)
+        except (OSError,ValueError,KeyError):
+            continue
+    return None
+
+
+def monthly_audit(f,ref,periods):
+    """No interpolation. M15 can verify trading activity, never replace M5 prices."""
+    rows = []
+    gaps = []
+    for label,lo,hi in periods:
+        w = f.loc[lo:hi-STEP]
+        edges = pd.DatetimeIndex([lo-STEP,*w.index,hi])
+        for i in np.flatnonzero((edges[1:]-edges[:-1])>pd.Timedelta(days=6)):
+            gaps.append(dict(periodo=label,de=edges[i]+STEP,ate=edges[i+1]-STEP))
+        for month in pd.period_range(lo,hi-STEP,freq="M"):
+            start,end = month.start_time,(month+1).start_time-STEP
+            part = w.loc[start:end]
+            n = len(part)
+            check = "sem M15"
+            other = ref.loc[start:end] if ref is not None else None
+            if other is not None and len(other):
+                agg = part.resample("15min").agg(dict(open="first",high="max",low="min",close="last",volume="sum")).dropna()
+                same = (agg.index.equals(other.index) and np.allclose(
+                    agg.to_numpy(),other.to_numpy(),rtol=0,atol=1e-7) and (other.volume>0).all())
+                check = "confere" if same else "diverge"
+            ok = n>=6000 or (n>=5400 and check=="confere")
+            rows.append(dict(periodo=label,mes=str(month),barras=n,dias=part.index.normalize().nunique(),
+                primeira=part.index.min(),ultima=part.index.max(),M15=check,aceito=ok))
+    return pd.DataFrame(rows),pd.DataFrame(gaps,columns=["periodo","de","ate"])
+
+
 def run(src,out,fee,cache):
     if not math.isfinite(fee) or fee<0:
         raise ValueError("Comissão inválida")
     f,c = read(src)
     periods = list(windows(f,pd.Timestamp.now()))
+    months,gaps = monthly_audit(f,previous_m15(src,c.symbol),periods)
+    months.to_csv(out/"meses.csv",sep=";",index=False,encoding="utf-8-sig")
+    gaps.to_csv(out/"lacunas.csv",sep=";",index=False,encoding="utf-8-sig")
+    print(c.symbol,len(f),"velas M5 de",f.index.min(),"até",f.index.max(),flush=True)
+    short = months[months.barras<6000]
+    if len(short):
+        print(short[["mes","barras","dias","M15","aceito"]].to_string(index=False))
+    if len(gaps):
+        print("Intervalos sem dados acima de seis dias")
+        print(gaps.to_string(index=False))
     rates = get_rates(out,cache if len(periods)==3 else None,periods[-1][2])
     contract = np.array([c.tick,c.minimum,c.step,c.maximum,c.factor*FX,c.buy*FX,c.sell*FX,c.reference,c.stops])
     px = prices(f,c)
     audit,rows,log = [],[],[]
     for label,lo,hi in periods:
         w = f.loc[(f.index>=lo)&(f.index<hi)]
-        ok = coverage(f,lo,hi) and w.resample("MS").size().min()>=6000
+        ok = coverage(f,lo,hi) and months.loc[months.periodo==label,"aceito"].all()
         audit.append(dict(periodo=label,inicio=lo,fim_exclusivo=hi,barras=len(w),cobertura=bool(ok),
             spread_ausente_pct=100*(w.spread==0).mean(),selic=benchmark(rates,lo,hi) if rates else None,
             simbolo=c.symbol,minimo=c.minimum,passo=c.step,comissao_usd_lote=fee))
     pd.DataFrame(audit).to_csv(out/"cobertura.csv",sep=";",decimal=",",index=False)
     if not all(a["cobertura"] for a in audit[:3]):
-        raise ValueError("M5 incompleto. Confira cobertura.csv em "+str(out)+" e o limite de barras do MT5.")
+        print("Histórico M5 insuficiente. Simulação suspensa. Diagnóstico em",out,flush=True)
+        return False
     for minutes,tf in FRAMES.items():
         print("Calculando",tf,flush=True)
         b = candles(f,minutes)
@@ -277,4 +335,5 @@ if __name__=="__main__":
     p.add_argument("out",type=Path)
     p.add_argument("--fee",type=float,default=0.)
     p.add_argument("--cache",type=Path)
-    run(**vars(p.parse_args()))
+    if run(**vars(p.parse_args())) is False:
+        raise SystemExit(42)
