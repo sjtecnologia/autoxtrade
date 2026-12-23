@@ -16,7 +16,7 @@ if [[ "$mode" != --analisar ]]; then
         echo "Cópia anterior em $backup"
     fi
     cp mt5/AutoxBitcoinV5.mq5 "$file"
-    echo "Compile Scripts > AutoxBitcoinV5.mq5 (5.00) e execute no MT5 demo 1316651."
+    echo "Compile Scripts > AutoxBitcoinV5.mq5 (5.01) e execute no MT5 demo 1316651."
     echo "Aguardando exportação. Para reutilizar depois, acrescente --analisar."
     open -R "$file"
 fi
@@ -43,7 +43,16 @@ cache=()
 for file in "$root"/MultiMercadoV4-*/selic.json "$root"/MultiMercadoV3-*/selic.json "$root"/MultiMercadoV2-*/selic.json; do
     if [ -s "$file" ]; then cache=(--cache "$file"); break; fi
 done
-.venv-tools/bin/uv run --no-project --python 3.12 --with pandas==2.3.3 --with pandas-ta==0.4.71b0 --with numba==0.61.2 python -m paper.bitcoin_v5 "$batch" "$dest" --fee "${AUTOX_FEE:-0}" ${cache[@]+"${cache[@]}"}
+status=0
+.venv-tools/bin/uv run --no-project --python 3.12 --with pandas==2.3.3 --with pandas-ta==0.4.71b0 --with numba==0.61.2 python -m paper.bitcoin_v5 "$batch" "$dest" --fee "${AUTOX_FEE:-0}" ${cache[@]+"${cache[@]}"} || status=$?
+if [[ "$status" == 42 ]]; then
+    cd "$dest"
+    /usr/bin/zip -q DiagnosticoBTC5.zip meses.csv lacunas.csv cobertura.csv
+    echo "Envie este diagnóstico: $dest/DiagnosticoBTC5.zip"
+    open -R "$dest/DiagnosticoBTC5.zip"
+    exit 42
+fi
+if [[ "$status" != 0 ]]; then exit "$status"; fi
 cd "$dest"
 files=(*.csv painel.html)
 if [ -s selic.json ]; then files+=(selic.json); fi
