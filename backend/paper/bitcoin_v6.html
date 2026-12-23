@@ -1,0 +1,20 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Autoxtrade · Bitcoin V6</title>
+<style>
+body{margin:0;background:#eef5f6;color:#173349;font:15px/1.55 system-ui}
+main{max-width:1380px;margin:auto;padding:3vw}header{background:#102f44;color:white;padding:24px;border-radius:16px}
+b{color:#76e5ce;letter-spacing:2px}h1{margin:6px 0}div{overflow:auto;max-height:70vh;border-radius:12px;background:white}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{white-space:nowrap;padding:10px;text-align:right}
+th{position:sticky;top:0;background:#145861;color:white}td:first-child,th:first-child{text-align:left}tr:nth-child(even){background:#f2f8f8}tr:hover{background:#d3f5eb}
+</style><main><header><b>AUTOXTRADE / LAB · V6</b><h1>Bitcoin · DiDi</h1>
+M5 · 4/9/18 · Contrato da demo · Simulação sem ordens</header>
+<p>Dezembro de 2021 a novembro de 2026 · Um saldo por cenário, sem reiniciar na virada do ano. Saldo e diferença em reais, retorno e queda em %, redução da queda em pontos percentuais. As simulações repetem sinais e não devem ser somadas.</p>
+<details open><summary>Como ler a comparação</summary>
+<p>A V5 de referência usa stop de 1,5 ATR, alvo de 3R, risco de 1% do saldo realizado, inversão, stop progressivo e pausa diária após perder 2%. Sem proteções retira a pausa e o stop progressivo. Mantém stop inicial, alvo, inversão e prazo. O cenário combinado aplica os quatro filtros abaixo.</p>
+<ul><li>Tendência permite compras na alta e vendas na baixa. O deslocamento líquido das últimas 48 velas precisa alcançar 25% da soma dos movimentos absolutos.</li>
+<li>Volatilidade exige que a amplitude verdadeira média de 14 velas, relativa ao preço, fique entre 60% e 160% da mediana anterior de até sete dias.</li>
+<li>Após perdas reduz o orçamento para 0,5% depois de duas perdas consecutivas até uma operação sem prejuízo.</li>
+<li>Proteger lucro tenta preservar metade do maior lucro realizado. Pode bloquear novas entradas pelo resto do período se o lote mínimo não couber. Lacunas e execução podem ultrapassar o piso.</li></ul>
+<p>Estresse multiplica o spread por 1,5 e passa de um para três ticks de deslizamento por lado. Estimado ×2 dobra apenas os spreads imputados. O cenário de limite adverso atribui a cada stop intrabar o preço mais desfavorável da vela M5. É um teste de sensibilidade extremo, sem estimativa de probabilidade.</p>
+<p>Câmbio fixo de R$ 5, sem swap, margem aproximada e condições atuais do contrato. O spread vem da vela anterior, com estimativa pelo percentil 95 recente ou referência do contrato. Queda medida pelos fechamentos e saídas. Não há sequência de ticks para verificar o preço exato de cada stop. A estratégia foi escolhida após examinar estes dados, de modo que toda a análise é exploratória.</p>
+<p>O diário usa o horário do servidor. Os grupos por hora, dia da semana e regime usam a entrada. O saldo mensal usa a saída. A coluna estimado identifica a estimativa na entrada. As divergências com M15 são reportadas sem corrigir nem substituir as barras M5.</p></details>
