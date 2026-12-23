@@ -80,3 +80,33 @@ class BitcoinTest(TestCase):
         self.assertTrue(choose(data).empty)
         data.loc[1,"retorno"]=2
         self.assertEqual(choose(data).iloc[0].pior,2)
+
+
+class CoverageTests(TestCase):
+    def setUp(self):
+        self.lo=pd.Timestamp("2025-02-01")
+        self.hi=pd.Timestamp("2025-03-01")
+        self.periods=[("Teste",self.lo,self.hi)]
+        t=pd.date_range(self.lo,self.hi,freq="5min",inclusive="left")
+        self.f=pd.DataFrame(dict(open=2.,high=3.,low=1.,close=2.,volume=4.),index=t[t.weekday<5])
+        self.ref=self.f.resample("15min").agg(dict(open="first",high="max",low="min",close="last",volume="sum")).dropna()
+
+    def test_verify_thin_month(self):
+        from paper.bitcoin_v5 import monthly_audit
+        self.assertEqual(len(self.f),5760)
+        self.assertTrue(monthly_audit(self.f,self.ref,self.periods)[0].aceito.all())
+        self.assertFalse(monthly_audit(self.f,None,self.periods)[0].aceito.all())
+        self.assertFalse(monthly_audit(self.f.iloc[1:],self.ref,self.periods)[0].aceito.all())
+
+    def test_empty_month(self):
+        from paper.bitcoin_v5 import monthly_audit
+        rows,gaps=monthly_audit(self.f.iloc[:0],self.ref,self.periods)
+        self.assertFalse(rows.aceito.any())
+        self.assertEqual(len(gaps),1)
+
+    def test_long_gap(self):
+        from paper.bitcoin_v5 import monthly_audit
+        f=self.f.loc[self.lo+pd.Timedelta(days=10):]
+        rows,gaps=monthly_audit(f,self.ref,self.periods)
+        self.assertEqual(gaps.de.iloc[0],self.lo)
+        self.assertFalse(rows.aceito.any())
