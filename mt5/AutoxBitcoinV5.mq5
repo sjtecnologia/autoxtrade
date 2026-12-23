@@ -1,6 +1,6 @@
 // Demo only. Data export, no trade requests.
 #property strict
-#property version "5.00"
+#property version "5.01"
 #property script_show_inputs
 input string Overrides=""; // Ex.: NAS100=USTEC.sd,SP500=US500.sd
 string labels[]={"XAUUSD","XAGUSD","NAS100","SP500","DJ30","BTCUSD","ETHUSD","EURUSD","GBPUSD","AUDUSD","NZDUSD","USDJPY","USDCHF","USDCAD"};
@@ -153,20 +153,25 @@ string dump(int j,string s,int manifest){
    now.min=0;
    now.sec=0;
    datetime until=StructToTime(now);
-   for(int y=2021;y<=now.year && !IsStopped();y++){
-      datetime a=StringToTime(IntegerToString(y)+".12.01 00:00");
-      datetime b=StringToTime(IntegerToString(y+1)+".12.01 00:00");
-      if(y>=2026 && until<D'2027.02.01') break;
-      if(a>=until) break;
-      if(b>until) b=until;
+   Print("Limite de barras MT5: ",TerminalInfoInteger(TERMINAL_MAXBARS));
+   if(until<D'2027.02.01') until=D'2026.12.01';
+   for(datetime a=D'2021.12.01';a<until && !IsStopped();){
+      MqlDateTime next;
+      TimeToStruct(a,next);
+      next.mon++;
+      if(next.mon>12){next.mon=1;next.year++;}
+      datetime b=StructToTime(next);
       MqlRates rates[];
       int n=-1;
-      for(int tries=0;tries<3 && !IsStopped();tries++){
+      int previous=-1;
+      for(int tries=0;tries<5 && !IsStopped();tries++){
          if(!demo()){FileClose(f);return "conexao alterada";}
          ResetLastError();
          n=CopyRates(s,PERIOD_M5,a,b-1,rates);
-         if(n>0 && rates[0].time<a+7*86400 && rates[n-1].time>b-7*86400) break;
-         Print(s," ",y," barras ",n," erro ",GetLastError());
+         if(n>=5400 && rates[0].time<a+6*86400 && rates[n-1].time>b-6*86400 &&
+            (n>=6000 || n==previous)) break;
+         previous=n;
+         Print(s," ",TimeToString(a,TIME_DATE)," barras ",n," erro ",GetLastError());
          Sleep(800);
       }
       for(int i=0;i<n;i++){
@@ -174,6 +179,7 @@ string dump(int j,string s,int manifest){
             rates[i].low,rates[i].close,rates[i].spread,rates[i].tick_volume)==0){FileClose(f);return "erro de gravacao";}
          total++;
       }
+      a=b;
    }
    FileClose(f);
    if(total==0) return "sem historico";
